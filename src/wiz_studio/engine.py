@@ -33,6 +33,7 @@ from .color_engine import (
     kelvin_to_rgb255,
     lerp_rgb_oklab,
     rgb255_to_hex,
+    soft_knee_dimming,
 )
 from .config import AppConfig, GlassProfile
 from .i18n import NORMAL_LIGHT_PRESETS
@@ -112,15 +113,19 @@ SCENE_GRADIENTS: dict[str, tuple[str, str]] = {
 
 
 class VideoAudioFusion:
-    """Fast-attack audio dimming envelope & chroma-preserving unified merge for video_audio mode.
+    """Soft-knee headroom, deep 10% beat valleys, and musical breathing for video_audio mode.
 
-    Video controls Hue & Saturation (via Regia Adattiva); Audio directly drives Dimming
-    with a punchy ~40ms attack / ~180ms release envelope completely bypassing slow video easing.
+    Video controls Hue & Saturation (via Regia Adattiva); Audio directly drives Dimming:
+    - Beats / Drops / Groove: locks onto the BPM beat envelope (10% valley -> target_cap,
+      with soft-knee dynamic boost up to +18% above target_cap on heavy bass/DROP hits,
+      clamped safely at 100), decaying smoothly along 60000 / bpm.
+    - Breakdown / Quiet Vocals: smooth ~0.35 Hz organic musical breath + vocal RMS
+      oscillating gently between 12% and 75% of target_cap.
     """
 
     ATTACK_TAU_S = 0.040
-    RELEASE_TAU_S = 0.180
-    FLASH_RELEASE_TAU_S = 0.160
+    DEFAULT_HEADROOM_PCT = 18.0
+    BREATH_HZ = 0.35
 
     def __init__(self) -> None:
         self._env_l = 0.0
@@ -135,36 +140,42 @@ class VideoAudioFusion:
         self._last_t = 0.0
 
     @staticmethod
-    def _step_envelope(current: float, target: float, dt: float, snap_up: bool = False) -> float:
+    def _step_envelope(
+        current: float,
+        target: float,
+        dt: float,
+        *,
+        release_tau_s: float = 0.180,
+        snap_up: bool = False,
+    ) -> float:
         t = max(0.0, min(1.0, target))
         if t >= current:
             if snap_up:
                 return t
             alpha = 1.0 - math.exp(-dt / VideoAudioFusion.ATTACK_TAU_S)
             return current + (t - current) * alpha
-        alpha = 1.0 - math.exp(-dt / VideoAudioFusion.RELEASE_TAU_S)
+        tau = max(0.08, min(0.60, float(release_tau_s)))
+        alpha = 1.0 - math.exp(-dt / tau)
         return current + (t - current) * alpha
 
     @staticmethod
-    def _map_audio_dim(
+    def _map_beat_dim(
         energy: float,
         video_dim: float,
         balance: float,
-        backlight_mode: bool,
+        target_cap: float,
     ) -> float:
+        """Map beat-envelope energy to 10% deep valley -> target_cap (blended with video if bal < 0.5)."""
         bal = max(0.0, min(1.0, float(balance)))
         e = max(0.0, min(1.0, float(energy)))
-        if backlight_mode:
-            # Eye-comfort cinema envelope: crisp 20% base -> 55% bass drop swell
-            audio_dim = 20.0 + 35.0 * e
-        else:
-            # bal=0.5 -> 25% quiet floor -> 35..70% speech/music -> 95..100% beats/drops
-            # bal=1.0 -> 15% quiet floor -> 100% beat peak
-            floor_audio = 35.0 - 20.0 * bal
-            audio_dim = floor_audio + (100.0 - floor_audio) * math.pow(e, 1.15)
+        cap = max(10.0, min(100.0, float(target_cap)))
+        floor_d = 10.0
+        # Slight power curve gives deep valleys between kicks while snapping crisp on hits
+        audio_dim = floor_d + (cap - floor_d) * math.pow(e, 1.12)
         if bal < 0.5:
             t_mix = bal / 0.5
-            return float(video_dim) * (1.0 - t_mix) + audio_dim * t_mix
+            v_clamped = max(floor_d, min(cap, float(video_dim)))
+            return v_clamped * (1.0 - t_mix) + audio_dim * t_mix
         return audio_dim
 
     def fuse(
@@ -179,49 +190,83 @@ class VideoAudioFusion:
         beat_boost: float,
         backlight_mode: bool,
         fixture_mode: str,
+        target_cap: int = 85,
+        bpm: float = 120.0,
+        song_state: str = "groove",
+        snare_active: bool = False,
+        bass_energy: float = 0.0,
+        soft_knee_boost_pct: float = DEFAULT_HEADROOM_PCT,
         now: float | None = None,
     ) -> BulbFrame:
         now = time.monotonic() if now is None else now
         dt = max(0.005, min(0.25, now - self._last_t)) if self._last_t > 0.0 else 0.030
         self._last_t = now
 
-        hit = bool(beat_active or drop_impact)
-        e_l_raw = 1.0 if drop_impact else max(0.0, min(1.0, float(left_audio_energy)))
-        e_r_raw = 1.0 if drop_impact else max(0.0, min(1.0, float(right_audio_energy)))
+        # Nominal ceiling: Backlight Immersivo sits at 38% (or lower if user cap < 38)
+        nom_cap = (
+            float(min(38, max(10, int(target_cap)))) if backlight_mode else float(max(10, min(100, int(target_cap))))
+        )
+        knee_pct = max(0.0, float(soft_knee_boost_pct))
+
+        # Tempo-locked decay along 60000 / bpm
+        beat_period_s = 60.0 / max(65.0, min(185.0, float(bpm)))
+        release_tau_s = max(0.11, min(0.45, beat_period_s * 0.34))
+
+        hit = bool(beat_active or drop_impact or snare_active)
+        heavy_hit = bool(drop_impact or (beat_active and float(bass_energy) >= 0.65))
+        e_l_raw = 1.0 if (drop_impact or beat_active) else max(0.0, min(1.0, float(left_audio_energy)))
+        e_r_raw = 1.0 if (drop_impact or snare_active) else max(0.0, min(1.0, float(right_audio_energy)))
 
         if fixture_mode == "unified":
             peak_e = max(e_l_raw, e_r_raw)
-            self._env_l = self._step_envelope(self._env_l, peak_e, dt, snap_up=hit)
+            self._env_l = self._step_envelope(self._env_l, peak_e, dt, release_tau_s=release_tau_s, snap_up=hit)
             self._env_r = self._env_l
             base_l_rgb = blend_higher_chroma_rgb(screen_frame.left_rgb, screen_frame.right_rgb)
             base_r_rgb = base_l_rgb
             base_l_dim = float(max(screen_frame.left_dimming, screen_frame.right_dimming))
             base_r_dim = base_l_dim
         else:
-            self._env_l = self._step_envelope(self._env_l, e_l_raw, dt, snap_up=hit)
-            self._env_r = self._step_envelope(self._env_r, e_r_raw, dt, snap_up=hit)
+            self._env_l = self._step_envelope(self._env_l, e_l_raw, dt, release_tau_s=release_tau_s, snap_up=hit)
+            self._env_r = self._step_envelope(self._env_r, e_r_raw, dt, release_tau_s=release_tau_s, snap_up=hit)
             base_l_rgb = screen_frame.left_rgb
             base_r_rgb = screen_frame.right_rgb
             base_l_dim = float(screen_frame.left_dimming)
             base_r_dim = float(screen_frame.right_dimming)
 
-        # Boost Flash sui Bassi: immediate +25% brightness surge + slight OKLab vibrancy boost
+        # Boost / heavy impact flash envelope (decays smoothly along 60000 / bpm)
         boost_scale = min(1.0, max(0.0, float(beat_boost)) / 0.50) if float(beat_boost) > 0.05 else 0.0
-        if hit and boost_scale > 0.0:
+        if heavy_hit:
             self._flash_env = 1.0
+        elif hit and boost_scale > 0.0:
+            self._flash_env = max(self._flash_env, 0.85 * boost_scale)
         else:
-            self._flash_env *= math.exp(-dt / self.FLASH_RELEASE_TAU_S)
+            flash_tau = max(0.11, min(0.32, beat_period_s * 0.28))
+            self._flash_env *= math.exp(-dt / flash_tau)
             if self._flash_env < 0.01:
                 self._flash_env = 0.0
 
-        surge = 25.0 * boost_scale * self._flash_env
-        dim_cap = 75.0 if backlight_mode else 100.0
-        dim_floor = 15.0
+        # Quiet vocals / Breakdown -> organic ~0.35 Hz breathing (12%..75% of target_cap)
+        if song_state == "breakdown" and not hit:
+            breath_wave = 0.5 + 0.5 * math.sin(2.0 * math.pi * self.BREATH_HZ * now)
+            l_mod = 0.65 * breath_wave + 0.35 * self._env_l
+            r_mod = 0.65 * breath_wave + 0.35 * self._env_r
+            l_dim_raw = max(10.0, nom_cap * (0.12 + 0.63 * l_mod))
+            r_dim_raw = max(10.0, nom_cap * (0.12 + 0.63 * r_mod))
+            # Respect bal < 0.5 gently if user leans toward pure video
+            bal = max(0.0, min(1.0, float(balance)))
+            if bal < 0.5:
+                t_mix = bal / 0.5
+                l_dim_raw = max(10.0, min(nom_cap, base_l_dim)) * (1.0 - t_mix) + l_dim_raw * t_mix
+                r_dim_raw = max(10.0, min(nom_cap, base_r_dim)) * (1.0 - t_mix) + r_dim_raw * t_mix
+        else:
+            # Beat / Drop / Groove envelope: 10% deep valleys -> nom_cap, +18% soft-knee on drops/heavy hits
+            surge = knee_pct * self._flash_env
+            l_dim_raw = self._map_beat_dim(self._env_l, base_l_dim, balance, nom_cap) + surge
+            r_dim_raw = self._map_beat_dim(self._env_r, base_r_dim, balance, nom_cap) + surge
 
-        l_dim_f = self._map_audio_dim(self._env_l, base_l_dim, balance, backlight_mode) + surge
-        r_dim_f = self._map_audio_dim(self._env_r, base_r_dim, balance, backlight_mode) + surge
-        l_dim = int(round(max(dim_floor, min(dim_cap, l_dim_f))))
-        r_dim = int(round(max(dim_floor, min(dim_cap, r_dim_f))))
+        # Apply soft-knee compression above nom_cap (clamped safely to [10, 100])
+        l_dim = int(round(soft_knee_dimming(l_dim_raw, nom_cap, max_boost=knee_pct)))
+        r_dim = int(round(soft_knee_dimming(r_dim_raw, nom_cap, max_boost=knee_pct)))
 
         if self._flash_env > 0.02 and boost_scale > 0.0:
             vib = 0.22 * boost_scale * self._flash_env
@@ -687,6 +732,12 @@ class StudioEngine:
                         beat_boost=cfg.audio_beat_boost,
                         backlight_mode=cfg.backlight_immersivo,
                         fixture_mode=cfg.fixture_mode,
+                        target_cap=cfg.max_brightness_cap,
+                        bpm=asnap.bpm,
+                        song_state=asnap.song_state,
+                        snare_active=asnap.snare_active,
+                        bass_energy=asnap.bass_energy,
+                        soft_knee_boost_pct=18.0,
                         now=t,
                     )
                 else:
@@ -745,6 +796,8 @@ class StudioEngine:
             no_white_leds = mode in ("screen", "video_audio") and (cfg.screen_anti_white or cfg.backlight_immersivo)
             is_va = mode == "video_audio"
             is_unified_va = is_va and cfg.fixture_mode == "unified"
+            va_cap = min(38, cfg.max_brightness_cap) if (is_va and cfg.backlight_immersivo) else cfg.max_brightness_cap
+            va_knee = 18 if is_va else 0
 
             cl = self.color_engine.apply(
                 raw_l,
@@ -752,10 +805,11 @@ class StudioEngine:
                 side="left",
                 is_normal_light=is_nl,
                 target_kelvin=tk,
-                max_brightness_cap=cfg.max_brightness_cap,
+                max_brightness_cap=va_cap,
                 min_visibility_floor=cfg.min_visibility_floor if cfg.min_visibility_floor > 10 else None,
                 force_no_white_leds=no_white_leds,
                 preserve_dynamic_range=is_va,
+                soft_knee_headroom=va_knee,
             )
             cr = (
                 cl
@@ -766,10 +820,11 @@ class StudioEngine:
                     side="right",
                     is_normal_light=is_nl,
                     target_kelvin=tk,
-                    max_brightness_cap=cfg.max_brightness_cap,
+                    max_brightness_cap=va_cap,
                     min_visibility_floor=cfg.min_visibility_floor if cfg.min_visibility_floor > 10 else None,
                     force_no_white_leds=no_white_leds,
                     preserve_dynamic_range=is_va,
+                    soft_knee_headroom=va_knee,
                 )
             )
 

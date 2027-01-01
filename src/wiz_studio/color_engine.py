@@ -261,6 +261,24 @@ def blend_higher_chroma_rgb(
     return oklab_to_srgb255(la * (1.0 - t_b) + lb * t_b)
 
 
+def soft_knee_dimming(val: float, target_cap: float, max_boost: float = 18.0) -> float:
+    """Apply soft-knee dynamic headroom above target_cap, clamped safely to [10, 100].
+
+    - Values in [10, target_cap] pass through linearly (allowing deep 10% valleys).
+    - Values above target_cap compress smoothly via tanh up to min(100, target_cap + max_boost)
+      so heavy bass/DROP hits swell dynamically without a rigid hard wall or blinding glare.
+    """
+    cap = max(float(WIZ_A60_MIN_DIMMING), min(100.0, float(target_cap)))
+    v = max(float(WIZ_A60_MIN_DIMMING), float(val))
+    if v <= cap:
+        return v
+    headroom = min(100.0 - cap, max(0.0, float(max_boost)))
+    if headroom <= 0.0:
+        return cap
+    overshoot = v - cap
+    return min(100.0, cap + headroom * math.tanh(overshoot / max(1.0, float(max_boost))))
+
+
 def boost_oklab_vibrancy(
     rgb: tuple[int, int, int],
     chroma_boost: float = 0.22,
@@ -492,6 +510,7 @@ class GlassColorEngine:
         min_visibility_floor: int | None = None,
         force_no_white_leds: bool = False,
         preserve_dynamic_range: bool = False,
+        soft_knee_headroom: int = 0,
     ) -> CorrectedColor:
         """Transform raw (R, G, B, dimming) into calibrated WiZ A60 RGBW / native-Kelvin output."""
         r0, g0, b0 = (max(0, min(255, int(c))) for c in rgb)
@@ -512,7 +531,10 @@ class GlassColorEngine:
                 35 if (p.enabled and p.full_satin_cover and min_visibility_floor is None) else WIZ_A60_MIN_DIMMING
             )
             floor = max(base_floor, min(60, int(env_floor))) if p.enabled else WIZ_A60_MIN_DIMMING
-            if p.enabled and preserve_dynamic_range:
+            if p.enabled and preserve_dynamic_range and soft_knee_headroom > 0:
+                # Soft-knee headroom mode (video_audio): allow deep 10% valleys & smooth overshoot above cap
+                corr_dim = int(round(soft_knee_dimming(float(d0), float(cap), float(soft_knee_headroom))))
+            elif p.enabled and preserve_dynamic_range:
                 # Preserve wide audio-driven dynamic range (linear map from 15..100 -> floor..cap)
                 d_norm = max(0.0, min(1.0, (d0 - 15.0) / 85.0))
                 eff_cap = max(floor, cap)
@@ -523,7 +545,8 @@ class GlassColorEngine:
                 corr_dim = max(floor, min(100, int(round(floor + (100 - floor) * min(1.0, d_norm * opacity_lift)))))
             else:
                 corr_dim = max(WIZ_A60_MIN_DIMMING, d0)
-            corr_dim = max(WIZ_A60_MIN_DIMMING, min(cap, corr_dim))
+            hard_cap = min(100, cap + max(0, int(soft_knee_headroom))) if soft_knee_headroom > 0 else cap
+            corr_dim = max(WIZ_A60_MIN_DIMMING, min(hard_cap, corr_dim))
 
         # Pure Native Kelvin Mode when requested and tint trim is near neutral (strictly 2200..6500K)
         if (

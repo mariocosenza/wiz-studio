@@ -1161,8 +1161,9 @@ def test_video_audio_fusion_envelope_and_unified_mode():
     import math
 
     from wiz_studio.audio_sync import AudioSyncEngine
-    from wiz_studio.color_engine import blend_higher_chroma_rgb, srgb255_to_oklab
+    from wiz_studio.color_engine import blend_higher_chroma_rgb, soft_knee_dimming, srgb255_to_oklab
     from wiz_studio.engine import VideoAudioFusion
+    from wiz_studio.screen_sync import apply_soft_knee_headroom
 
     # 1. Higher-chroma winner prevents opposing hues from canceling into gray/white
     cyan = (0, 240, 255)
@@ -1172,10 +1173,22 @@ def test_video_audio_fusion_envelope_and_unified_mode():
     w_lab = srgb255_to_oklab(winner)
     assert math.hypot(float(w_lab[1]), float(w_lab[2])) > 0.12
 
-    # 2. bal=0.5: quiet -> 25%, speech/mid -> 35..70%, beat/DROP -> 95..100%
+    # 2. Soft-knee headroom math: 10% valleys pass through, overshoot swells smoothly above target_cap
+    assert soft_knee_dimming(10, 38, 18) == 10.0
+    assert soft_knee_dimming(38, 38, 18) == 38.0
+    drop_bl = soft_knee_dimming(56, 38, 18)
+    assert 50.0 <= drop_bl <= 54.0  # ~52% soft-knee swell above 38% Backlight cap
+    assert soft_knee_dimming(120, 90, 18) <= 100.0  # never exceeds hardware 100
+    sk_frame = apply_soft_knee_headroom(
+        BulbFrame(cyan, 38, soft_red, 10), target_cap=38, headroom_pct=18, impact_boost=18
+    )
+    assert 50 <= sk_frame.left_dimming <= 54
+    assert sk_frame.right_dimming == 28
+
+    # 3. Beat envelope: deep 10% valley -> target_cap (85%), heavy drop -> soft-knee above 85%
     va = VideoAudioFusion()
     sf = BulbFrame((0, 180, 255), 80, (255, 110, 20), 75)
-    quiet = va.fuse(
+    valley = va.fuse(
         sf,
         left_audio_energy=0.0,
         right_audio_energy=0.0,
@@ -1185,69 +1198,49 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         beat_boost=0.0,
         backlight_mode=False,
         fixture_mode="stereo",
+        target_cap=85,
+        bpm=120.0,
+        song_state="groove",
         now=1.0,
     )
-    assert quiet.left_dimming == 25 and quiet.right_dimming == 25
-
-    mid = va.fuse(
-        sf,
-        left_audio_energy=0.5,
-        right_audio_energy=0.4,
-        beat_active=False,
-        drop_impact=False,
-        balance=0.5,
-        beat_boost=0.0,
-        backlight_mode=False,
-        fixture_mode="stereo",
-        now=1.25,
-    )
-    assert 35 <= mid.left_dimming <= 70
-    assert 35 <= mid.right_dimming <= 70
+    assert valley.left_dimming == 10 and valley.right_dimming == 10
 
     drop = va.fuse(
-        sf,
-        left_audio_energy=0.95,
-        right_audio_energy=0.95,
-        beat_active=True,
-        drop_impact=True,
-        balance=0.5,
-        beat_boost=0.0,
-        backlight_mode=False,
-        fixture_mode="stereo",
-        now=1.30,
-    )
-    assert drop.left_dimming >= 95 and drop.right_dimming >= 95
-
-    # 3. bal=1.0: 15% quiet floor -> 100% beat peak
-    va1 = VideoAudioFusion()
-    q1 = va1.fuse(
-        sf,
-        left_audio_energy=0.0,
-        right_audio_energy=0.0,
-        beat_active=False,
-        drop_impact=False,
-        balance=1.0,
-        beat_boost=0.0,
-        backlight_mode=False,
-        fixture_mode="stereo",
-        now=1.0,
-    )
-    assert q1.left_dimming == 15
-    p1 = va1.fuse(
         sf,
         left_audio_energy=1.0,
         right_audio_energy=1.0,
         beat_active=True,
         drop_impact=True,
-        balance=1.0,
+        balance=0.5,
+        beat_boost=0.65,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=85,
+        bpm=120.0,
+        song_state="drop",
+        now=1.05,
+    )
+    assert 92 <= drop.left_dimming <= 100 and 92 <= drop.right_dimming <= 100
+
+    # Tempo-aware decay along 60000 / bpm drops smoothly back toward 10%
+    after = va.fuse(
+        sf,
+        left_audio_energy=0.0,
+        right_audio_energy=0.0,
+        beat_active=False,
+        drop_impact=False,
+        balance=0.5,
         beat_boost=0.0,
         backlight_mode=False,
         fixture_mode="stereo",
-        now=1.05,
+        target_cap=85,
+        bpm=120.0,
+        song_state="groove",
+        now=1.25,
     )
-    assert p1.left_dimming == 100
+    assert after.left_dimming < drop.left_dimming
 
-    # 4. Backlight Immersivo: crisp 20% base -> 55% bass drop swell (without glare)
+    # 4. Backlight Immersivo (38% nominal): 10% valley, ~52% soft-knee swell on heavy DROP
     vab = VideoAudioFusion()
     bq = vab.fuse(
         sf,
@@ -1259,9 +1252,12 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         beat_boost=0.0,
         backlight_mode=True,
         fixture_mode="stereo",
+        target_cap=85,
+        bpm=120.0,
+        song_state="groove",
         now=1.0,
     )
-    assert bq.left_dimming == 20
+    assert bq.left_dimming == 10
     bd = vab.fuse(
         sf,
         left_audio_energy=1.0,
@@ -1272,12 +1268,48 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         beat_boost=0.0,
         backlight_mode=True,
         fixture_mode="stereo",
+        target_cap=85,
+        bpm=120.0,
+        song_state="drop",
         now=1.05,
     )
-    assert bd.left_dimming == 55
+    assert 48 <= bd.left_dimming <= 55
 
-    # 5. Boost Flash sui Bassi: +25% surge + OKLab vibrancy boost on beat onset
-    vaf = VideoAudioFusion()
+    # 5. Breakdown / quiet vocals: smooth ~0.35 Hz organic breath (12%..75% of target_cap)
+    vabr = VideoAudioFusion()
+    t_peak = 0.25 / 0.35  # sin(pi/2) = 1.0
+    t_trough = 0.75 / 0.35  # sin(3pi/2) = -1.0
+    br_hi = vabr.fuse(
+        sf,
+        left_audio_energy=0.4,
+        right_audio_energy=0.4,
+        beat_active=False,
+        drop_impact=False,
+        balance=0.6,
+        beat_boost=0.0,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=80,
+        song_state="breakdown",
+        now=t_peak,
+    )
+    br_lo = vabr.fuse(
+        sf,
+        left_audio_energy=0.0,
+        right_audio_energy=0.0,
+        beat_active=False,
+        drop_impact=False,
+        balance=0.6,
+        beat_boost=0.0,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=80,
+        song_state="breakdown",
+        now=t_trough,
+    )
+    assert 10 <= br_lo.left_dimming < br_hi.left_dimming <= int(round(80 * 0.75)) + 2
+
+    # 6. Boost Flash sui Bassi: OKLab vibrancy boost on beat onset
     sf_mid = BulbFrame((40, 120, 200), 60, (40, 120, 200), 60)
     no_flash = VideoAudioFusion().fuse(
         sf_mid,
@@ -1289,9 +1321,10 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         beat_boost=0.0,
         backlight_mode=True,
         fixture_mode="stereo",
+        target_cap=85,
         now=1.0,
     )
-    with_flash = vaf.fuse(
+    with_flash = VideoAudioFusion().fuse(
         sf_mid,
         left_audio_energy=0.35,
         right_audio_energy=0.35,
@@ -1301,14 +1334,15 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         beat_boost=0.65,
         backlight_mode=True,
         fixture_mode="stereo",
+        target_cap=85,
         now=1.0,
     )
-    assert with_flash.left_dimming - no_flash.left_dimming >= 24
+    assert with_flash.left_dimming > no_flash.left_dimming
     lab_plain = srgb255_to_oklab(no_flash.left_rgb)
     lab_flash = srgb255_to_oklab(with_flash.left_rgb)
     assert math.hypot(float(lab_flash[1]), float(lab_flash[2])) >= math.hypot(float(lab_plain[1]), float(lab_plain[2]))
 
-    # 6. Unified mode preserves peak stereo energy & locks Left == Right identically
+    # 7. Unified mode preserves peak stereo energy & locks Left == Right identically
     vau = VideoAudioFusion()
     sf_opp = BulbFrame((0, 240, 255), 35, (180, 115, 115), 85)
     uni = vau.fuse(
@@ -1316,26 +1350,40 @@ def test_video_audio_fusion_envelope_and_unified_mode():
         left_audio_energy=0.08,
         right_audio_energy=0.95,
         beat_active=True,
-        drop_impact=False,
+        drop_impact=True,
         balance=0.5,
         beat_boost=0.65,
         backlight_mode=False,
         fixture_mode="unified",
+        target_cap=85,
         now=1.0,
     )
     assert uni.left_rgb == uni.right_rgb
     assert uni.left_dimming == uni.right_dimming
-    assert uni.left_dimming >= 95
+    assert uni.left_dimming >= 92
 
-    # 7. GlassColorEngine.preserve_dynamic_range keeps wide quiet->peak swing
+    # 8. GlassColorEngine.apply with soft_knee_headroom preserves 10% valleys & soft overshoot above cap
     ce = GlassColorEngine(AppConfig().get_active_profile())
-    low_c = ce.apply((0, 180, 255), 20, max_brightness_cap=85, min_visibility_floor=32, preserve_dynamic_range=True)
-    hi_c = ce.apply((0, 180, 255), 100, max_brightness_cap=85, min_visibility_floor=32, preserve_dynamic_range=True)
-    assert low_c.corrected_dimming <= 38
-    assert hi_c.corrected_dimming == 85
-    assert hi_c.corrected_dimming - low_c.corrected_dimming >= 45
+    low_c = ce.apply(
+        (0, 180, 255),
+        10,
+        max_brightness_cap=38,
+        min_visibility_floor=32,
+        preserve_dynamic_range=True,
+        soft_knee_headroom=18,
+    )
+    hi_c = ce.apply(
+        (0, 180, 255),
+        56,
+        max_brightness_cap=38,
+        min_visibility_floor=32,
+        preserve_dynamic_range=True,
+        soft_knee_headroom=18,
+    )
+    assert low_c.corrected_dimming == 10
+    assert 50 <= hi_c.corrected_dimming <= 54
 
-    # 8. AudioSyncEngine never forces pingpong when fixture_mode == "unified" even during DROP
+    # 9. AudioSyncEngine never forces pingpong when fixture_mode == "unified" even during DROP
     ae = AudioSyncEngine()
     ae._song_state = "drop"
     snap = ae.analyze(fixture_mode="unified", now=10.0)

@@ -19,7 +19,7 @@ import mss
 import numpy as np
 import psutil
 
-from .color_engine import linear_rgb_to_oklab, oklab_to_srgb255, srgb_to_linear
+from .color_engine import linear_rgb_to_oklab, oklab_to_srgb255, soft_knee_dimming, srgb_to_linear
 from .scenes import BulbFrame, apply_fixture_mode
 
 if sys.platform == "win32":
@@ -378,6 +378,24 @@ def apply_cam_margin_crop(img: np.ndarray, crop_pct: int) -> tuple[np.ndarray, f
     y0, y1 = min(dy, h // 2 - 2), max(h - dy, h // 2 + 2)
     x0, x1 = min(dx, w // 2 - 2), max(w - dx, w // 2 + 2)
     return img[y0:y1, x0:x1], float(y0) / float(h), float(x0) / float(w)
+
+
+def apply_soft_knee_headroom(
+    frame: BulbFrame,
+    target_cap: int,
+    *,
+    headroom_pct: int = 18,
+    impact_boost: float = 0.0,
+) -> BulbFrame:
+    """Shape screen-sync frame dimming with soft-knee dynamic headroom above target_cap.
+
+    Preserves deep 10% valleys while allowing heavy bass/DROP impacts to swell up to
+    min(100, target_cap + headroom_pct) smoothly rather than hitting a rigid wall.
+    """
+    boost = max(0.0, float(impact_boost))
+    l_dim = int(round(soft_knee_dimming(frame.left_dimming + boost, float(target_cap), float(headroom_pct))))
+    r_dim = int(round(soft_knee_dimming(frame.right_dimming + boost, float(target_cap), float(headroom_pct))))
+    return BulbFrame(frame.left_rgb, l_dim, frame.right_rgb, r_dim)
 
 
 class ScreenSyncEngine:
