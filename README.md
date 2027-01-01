@@ -4,7 +4,7 @@
 [![uv](https://img.shields.io/badge/uv-Astral-6366F1)](https://docs.astral.sh/uv/)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![React + Three.js](https://img.shields.io/badge/React%20%2B%20Three.js-60%20FPS%203D-0EA5E9?logo=react&logoColor=white)](https://threejs.org/)
-[![CI](https://github.com/your-username/wiz-studio/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![CI](https://github.com/mariocosenza/wiz-studio/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](LICENSE)
 
 > **English** | [Italiano](#italiano)

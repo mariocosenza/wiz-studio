@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import math
 import sys
 import threading
 import time
@@ -26,6 +27,8 @@ from .color_engine import (
     GLASS_PRESETS,
     GlassColorEngine,
     WizA60Curve,
+    blend_higher_chroma_rgb,
+    boost_oklab_vibrancy,
     hex_to_rgb01,
     kelvin_to_rgb255,
     lerp_rgb_oklab,
@@ -42,7 +45,7 @@ from .presence_sense import (
     probe_phone_multi_protocol,
     scan_wifi_devices,
 )
-from .scenes import SCENE_CATALOG, BulbFrame, SceneEngine, make_normal_light_frame
+from .scenes import SCENE_CATALOG, BulbFrame, SceneEngine, apply_fixture_mode, make_normal_light_frame
 from .screen_sync import ScreenSyncEngine, list_monitors, list_webcams
 from .timer_scheduler import (
     ACTION_OPTIONS,
@@ -108,6 +111,138 @@ SCENE_GRADIENTS: dict[str, tuple[str, str]] = {
 }
 
 
+class VideoAudioFusion:
+    """Fast-attack audio dimming envelope & chroma-preserving unified merge for video_audio mode.
+
+    Video controls Hue & Saturation (via Regia Adattiva); Audio directly drives Dimming
+    with a punchy ~40ms attack / ~180ms release envelope completely bypassing slow video easing.
+    """
+
+    ATTACK_TAU_S = 0.040
+    RELEASE_TAU_S = 0.180
+    FLASH_RELEASE_TAU_S = 0.160
+
+    def __init__(self) -> None:
+        self._env_l = 0.0
+        self._env_r = 0.0
+        self._flash_env = 0.0
+        self._last_t = 0.0
+
+    def reset(self) -> None:
+        self._env_l = 0.0
+        self._env_r = 0.0
+        self._flash_env = 0.0
+        self._last_t = 0.0
+
+    @staticmethod
+    def _step_envelope(current: float, target: float, dt: float, snap_up: bool = False) -> float:
+        t = max(0.0, min(1.0, target))
+        if t >= current:
+            if snap_up:
+                return t
+            alpha = 1.0 - math.exp(-dt / VideoAudioFusion.ATTACK_TAU_S)
+            return current + (t - current) * alpha
+        alpha = 1.0 - math.exp(-dt / VideoAudioFusion.RELEASE_TAU_S)
+        return current + (t - current) * alpha
+
+    @staticmethod
+    def _map_audio_dim(
+        energy: float,
+        video_dim: float,
+        balance: float,
+        backlight_mode: bool,
+    ) -> float:
+        bal = max(0.0, min(1.0, float(balance)))
+        e = max(0.0, min(1.0, float(energy)))
+        if backlight_mode:
+            # Eye-comfort cinema envelope: crisp 20% base -> 55% bass drop swell
+            audio_dim = 20.0 + 35.0 * e
+        else:
+            # bal=0.5 -> 25% quiet floor -> 35..70% speech/music -> 95..100% beats/drops
+            # bal=1.0 -> 15% quiet floor -> 100% beat peak
+            floor_audio = 35.0 - 20.0 * bal
+            audio_dim = floor_audio + (100.0 - floor_audio) * math.pow(e, 1.15)
+        if bal < 0.5:
+            t_mix = bal / 0.5
+            return float(video_dim) * (1.0 - t_mix) + audio_dim * t_mix
+        return audio_dim
+
+    def fuse(
+        self,
+        screen_frame: BulbFrame,
+        *,
+        left_audio_energy: float,
+        right_audio_energy: float,
+        beat_active: bool,
+        drop_impact: bool,
+        balance: float,
+        beat_boost: float,
+        backlight_mode: bool,
+        fixture_mode: str,
+        now: float | None = None,
+    ) -> BulbFrame:
+        now = time.monotonic() if now is None else now
+        dt = max(0.005, min(0.25, now - self._last_t)) if self._last_t > 0.0 else 0.030
+        self._last_t = now
+
+        hit = bool(beat_active or drop_impact)
+        e_l_raw = 1.0 if drop_impact else max(0.0, min(1.0, float(left_audio_energy)))
+        e_r_raw = 1.0 if drop_impact else max(0.0, min(1.0, float(right_audio_energy)))
+
+        if fixture_mode == "unified":
+            peak_e = max(e_l_raw, e_r_raw)
+            self._env_l = self._step_envelope(self._env_l, peak_e, dt, snap_up=hit)
+            self._env_r = self._env_l
+            base_l_rgb = blend_higher_chroma_rgb(screen_frame.left_rgb, screen_frame.right_rgb)
+            base_r_rgb = base_l_rgb
+            base_l_dim = float(max(screen_frame.left_dimming, screen_frame.right_dimming))
+            base_r_dim = base_l_dim
+        else:
+            self._env_l = self._step_envelope(self._env_l, e_l_raw, dt, snap_up=hit)
+            self._env_r = self._step_envelope(self._env_r, e_r_raw, dt, snap_up=hit)
+            base_l_rgb = screen_frame.left_rgb
+            base_r_rgb = screen_frame.right_rgb
+            base_l_dim = float(screen_frame.left_dimming)
+            base_r_dim = float(screen_frame.right_dimming)
+
+        # Boost Flash sui Bassi: immediate +25% brightness surge + slight OKLab vibrancy boost
+        boost_scale = min(1.0, max(0.0, float(beat_boost)) / 0.50) if float(beat_boost) > 0.05 else 0.0
+        if hit and boost_scale > 0.0:
+            self._flash_env = 1.0
+        else:
+            self._flash_env *= math.exp(-dt / self.FLASH_RELEASE_TAU_S)
+            if self._flash_env < 0.01:
+                self._flash_env = 0.0
+
+        surge = 25.0 * boost_scale * self._flash_env
+        dim_cap = 75.0 if backlight_mode else 100.0
+        dim_floor = 15.0
+
+        l_dim_f = self._map_audio_dim(self._env_l, base_l_dim, balance, backlight_mode) + surge
+        r_dim_f = self._map_audio_dim(self._env_r, base_r_dim, balance, backlight_mode) + surge
+        l_dim = int(round(max(dim_floor, min(dim_cap, l_dim_f))))
+        r_dim = int(round(max(dim_floor, min(dim_cap, r_dim_f))))
+
+        if self._flash_env > 0.02 and boost_scale > 0.0:
+            vib = 0.22 * boost_scale * self._flash_env
+            lift = 0.05 * boost_scale * self._flash_env
+            if fixture_mode == "unified":
+                boosted = boost_oklab_vibrancy(base_l_rgb, chroma_boost=vib, lightness_lift=lift)
+                l_rgb, r_rgb = boosted, boosted
+            else:
+                l_rgb = boost_oklab_vibrancy(base_l_rgb, chroma_boost=vib, lightness_lift=lift)
+                r_rgb = boost_oklab_vibrancy(base_r_rgb, chroma_boost=vib, lightness_lift=lift)
+        else:
+            l_rgb, r_rgb = base_l_rgb, base_r_rgb
+
+        out = BulbFrame(l_rgb, l_dim, r_rgb, r_dim)
+        if fixture_mode == "pingpong":
+            return apply_fixture_mode(out, "pingpong", now)
+        if fixture_mode == "unified":
+            return BulbFrame(l_rgb, l_dim, l_rgb, l_dim)
+        return out
+
+
 class StudioEngine:
     """Thread-safe controller owning asyncio UDP networking, DSP, screen, weather & timers."""
 
@@ -121,6 +256,7 @@ class StudioEngine:
         self.color_engine = GlassColorEngine(self.cfg.get_active_profile(), WizA60Curve.load())
         self.screen_engine = ScreenSyncEngine()
         self.audio_engine = AudioSyncEngine()
+        self.va_fusion = VideoAudioFusion()
         self.scene_engine = SceneEngine(self.cfg.circadian_lat, self.cfg.circadian_lon)
         self.sleep_timer = SleepFadeTimer()
         self.scene_timer = SceneDurationTimer()
@@ -489,7 +625,10 @@ class StudioEngine:
                 self._audio_dev = snap.device_name
                 self._audio_err = self.audio_engine.error_message
             elif mode == "video_audio":
-                # Hybrid mode: background screen colors modulated by audio beat energy
+                # Hybrid mode: Video drives Hue/Saturation (Regia Adattiva);
+                # Audio directly drives Dimming with a fast-attack 40ms / 180ms envelope.
+                # Always sample screen as stereo here so unified merging happens via
+                # chroma-winner + peak stereo audio energy inside va_fusion.fuse().
                 sf = self.screen_engine.sample_frame(
                     monitor_index=cfg.screen_monitor_index,
                     video_source=cfg.screen_video_source,
@@ -499,7 +638,7 @@ class StudioEngine:
                     auto_crop=cfg.screen_auto_crop,
                     saturation_bias=cfg.screen_saturation_bias,
                     target_process=cfg.screen_target_process,
-                    fixture_mode=cfg.fixture_mode,
+                    fixture_mode="stereo",
                     smoothing=cfg.screen_smoothing,
                     intensity_mode=cfg.screen_intensity_mode,
                     bg_priority=cfg.screen_bg_priority,
@@ -517,7 +656,7 @@ class StudioEngine:
                     crossover_hz=cfg.audio_crossover_hz,
                     treble_hz=cfg.audio_treble_hz,
                     sensitivity=cfg.audio_sensitivity,
-                    beat_boost=0.0 if cfg.backlight_immersivo else cfg.audio_beat_boost,
+                    beat_boost=cfg.audio_beat_boost,
                     fixture_mode=cfg.fixture_mode,
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
@@ -538,23 +677,18 @@ class StudioEngine:
                 if sf is not None:
                     self._screen_ms = round(self.screen_engine.last_capture_ms, 2)
                     self._screen_backend = self.screen_engine.backend_name
-                    bal = max(0.0, min(1.0, float(cfg.video_audio_balance)))
-                    # Combined Color + Audio Energy Fusion:
-                    # Strictly keep Left/Right Hue & Chroma from screen_sync (movie atmosphere),
-                    # and modulate Dimming & Beat Punch using audio_sync RMS + beat detector.
-                    beat_punch = (16.0 * max(0.0, float(cfg.audio_beat_boost)) * bal) if asnap.beat_active else 0.0
-                    if cfg.backlight_immersivo:
-                        l_swell = ((asnap.frame.left_dimming - 50.0) / 50.0) * 8.0 * (0.25 + 0.75 * bal)
-                        r_swell = ((asnap.frame.right_dimming - 50.0) / 50.0) * 8.0 * (0.25 + 0.75 * bal)
-                        l_dim = max(12, min(38, int(round(sf.left_dimming + l_swell + beat_punch * 0.25))))
-                        r_dim = max(12, min(38, int(round(sf.right_dimming + r_swell + beat_punch * 0.25))))
-                        raw = BulbFrame(sf.left_rgb, l_dim, sf.right_rgb, r_dim)
-                    else:
-                        l_dim = int(round(sf.left_dimming * (1.0 - bal) + asnap.frame.left_dimming * bal + beat_punch))
-                        r_dim = int(
-                            round(sf.right_dimming * (1.0 - bal) + asnap.frame.right_dimming * bal + beat_punch)
-                        )
-                        raw = BulbFrame(sf.left_rgb, max(10, min(100, l_dim)), sf.right_rgb, max(10, min(100, r_dim)))
+                    raw = self.va_fusion.fuse(
+                        sf,
+                        left_audio_energy=asnap.left_energy,
+                        right_audio_energy=asnap.right_energy,
+                        beat_active=asnap.beat_active,
+                        drop_impact=asnap.drop_impact,
+                        balance=cfg.video_audio_balance,
+                        beat_boost=cfg.audio_beat_boost,
+                        backlight_mode=cfg.backlight_immersivo,
+                        fixture_mode=cfg.fixture_mode,
+                        now=t,
+                    )
                 else:
                     raw = asnap.frame
             elif mode == "scene":
@@ -609,6 +743,8 @@ class StudioEngine:
             is_nl = mode == "normal"
             tk = cfg.normal_kelvin if is_nl else None
             no_white_leds = mode in ("screen", "video_audio") and (cfg.screen_anti_white or cfg.backlight_immersivo)
+            is_va = mode == "video_audio"
+            is_unified_va = is_va and cfg.fixture_mode == "unified"
 
             cl = self.color_engine.apply(
                 raw_l,
@@ -619,16 +755,22 @@ class StudioEngine:
                 max_brightness_cap=cfg.max_brightness_cap,
                 min_visibility_floor=cfg.min_visibility_floor if cfg.min_visibility_floor > 10 else None,
                 force_no_white_leds=no_white_leds,
+                preserve_dynamic_range=is_va,
             )
-            cr = self.color_engine.apply(
-                raw_r,
-                dr_in,
-                side="right",
-                is_normal_light=is_nl,
-                target_kelvin=tk,
-                max_brightness_cap=cfg.max_brightness_cap,
-                min_visibility_floor=cfg.min_visibility_floor if cfg.min_visibility_floor > 10 else None,
-                force_no_white_leds=no_white_leds,
+            cr = (
+                cl
+                if is_unified_va
+                else self.color_engine.apply(
+                    raw_r,
+                    dr_in,
+                    side="right",
+                    is_normal_light=is_nl,
+                    target_kelvin=tk,
+                    max_brightness_cap=cfg.max_brightness_cap,
+                    min_visibility_floor=cfg.min_visibility_floor if cfg.min_visibility_floor > 10 else None,
+                    force_no_white_leds=no_white_leds,
+                    preserve_dynamic_range=is_va,
+                )
             )
 
             with self._lock:
@@ -964,6 +1106,8 @@ class StudioEngine:
             # Parallel startup: video_audio starts WASAPI audio WITHOUT canceling screen_engine
             if needs_audio and not self.audio_engine.is_running:
                 self.audio_engine.start(self.cfg.audio_device_name)
+            if mode == "video_audio":
+                self.va_fusion.reset()
             if mode in ("screen", "video_audio"):
                 # Pre-warm capture backend label right away so UI reflects active dual-capture
                 if self._screen_backend == "standby":

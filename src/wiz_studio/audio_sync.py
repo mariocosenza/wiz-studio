@@ -106,6 +106,11 @@ class AudioSnapshot:
     bar_beat: int = 1
     song_state: str = "groove"  # breakdown | buildup | drop | rhythm_shift | groove
     drop_impact: bool = False
+    left_energy: float = 0.0
+    right_energy: float = 0.0
+    bass_energy: float = 0.0
+    snare_energy: float = 0.0
+    beat_hold: float = 0.0
 
 
 def list_audio_devices() -> list[str]:
@@ -793,7 +798,8 @@ class AudioSyncEngine:
             raw_r_dim if raw_r_dim > self._prev_r_dim else self._prev_r_dim * decay_dim + raw_r_dim * (1.0 - decay_dim)
         )
 
-        eff_fixture_mode = "pingpong" if self._song_state == "drop" else fixture_mode
+        # Keep unified group locked together even during DROPs (never force pingpong when user chose unified)
+        eff_fixture_mode = "pingpong" if (self._song_state == "drop" and fixture_mode != "unified") else fixture_mode
         frame = apply_fixture_mode(
             BulbFrame(
                 self._cur_l_rgb,
@@ -804,6 +810,18 @@ class AudioSyncEngine:
             eff_fixture_mode,
             now,
         )
+        # Normalized stereo energies for video_audio fast-attack dimming envelope
+        if rms_avg < 0.0005:
+            va_left_e = 0.0
+            va_right_e = 0.0
+        elif drop_impact:
+            va_left_e = 1.0
+            va_right_e = 1.0
+        else:
+            va_left_e = min(1.0, max(left_e, bass_e * 1.15, self._beat_hold * 0.95))
+            va_right_e = min(
+                1.0, max(right_e, snare_e * 1.05, bass_e * 0.90, max(self._beat_hold, self._snare_hold) * 0.90)
+            )
         return AudioSnapshot(
             frame=frame,
             left_bands=self._smooth_l_bands.copy(),
@@ -820,4 +838,9 @@ class AudioSyncEngine:
             bar_beat=self._bar_beat,
             song_state=self._song_state,
             drop_impact=drop_impact,
+            left_energy=round(va_left_e, 4),
+            right_energy=round(va_right_e, 4),
+            bass_energy=round(bass_e, 4),
+            snare_energy=round(snare_e, 4),
+            beat_hold=round(self._beat_hold, 4),
         )

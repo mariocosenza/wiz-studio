@@ -226,6 +226,57 @@ def lerp_rgb_oklab(
     return oklab_to_srgb255(la * (1.0 - t) + lb * t)
 
 
+def blend_higher_chroma_rgb(
+    rgb_a: tuple[int, int, int],
+    rgb_b: tuple[int, int, int],
+) -> tuple[int, int, int]:
+    """Merge two colors for Unified mode without letting opposing hues cancel into gray/white.
+
+    - Opposing hues (> 100 deg apart in OKLab): strictly pick the higher-chroma winner.
+    - Similar hues: chroma-weighted OKLab blend biased strongly toward the richer color.
+    """
+    la = srgb255_to_oklab(rgb_a)
+    lb = srgb255_to_oklab(rgb_b)
+    ca = math.hypot(float(la[1]), float(la[2]))
+    cb = math.hypot(float(lb[1]), float(lb[2]))
+    if ca < 1e-4 and cb < 1e-4:
+        return oklab_to_srgb255(0.5 * (la + lb))
+
+    ha = math.atan2(float(la[2]), float(la[1]))
+    hb = math.atan2(float(lb[2]), float(lb[1]))
+    dh = abs(math.degrees(ha - hb)) % 360.0
+    if dh > 180.0:
+        dh = 360.0 - dh
+
+    if dh > 100.0:
+        return rgb_a if ca >= cb else rgb_b
+
+    # Strongly weight toward higher chroma (cubic ratio) so vivid colors aren't washed out
+    wa = ca**3
+    wb = cb**3
+    denom = wa + wb
+    if denom <= 1e-12:
+        return rgb_a if ca >= cb else rgb_b
+    t_b = wb / denom
+    return oklab_to_srgb255(la * (1.0 - t_b) + lb * t_b)
+
+
+def boost_oklab_vibrancy(
+    rgb: tuple[int, int, int],
+    chroma_boost: float = 0.22,
+    lightness_lift: float = 0.05,
+) -> tuple[int, int, int]:
+    """Apply a slight OKLab chroma + lightness punch (e.g. for bass beat flashes)."""
+    lab = srgb255_to_oklab(rgb)
+    L = max(0.0, min(1.0, float(lab[0]) + float(lightness_lift)))
+    c = math.hypot(float(lab[1]), float(lab[2]))
+    if c < 1e-5:
+        return oklch_to_srgb255(L, 0.0, 0.0)
+    h = math.atan2(float(lab[2]), float(lab[1]))
+    new_c = min(0.36, c * (1.0 + max(0.0, float(chroma_boost))))
+    return oklch_to_srgb255(L, new_c, h)
+
+
 def kelvin_to_rgb255(kelvin: float) -> tuple[int, int, int]:
     """Approximate blackbody color temperature (1800K..10000K) to sRGB 0..255."""
     temp = max(1000.0, min(40000.0, float(kelvin))) / 100.0
@@ -440,6 +491,7 @@ class GlassColorEngine:
         max_brightness_cap: int = 100,
         min_visibility_floor: int | None = None,
         force_no_white_leds: bool = False,
+        preserve_dynamic_range: bool = False,
     ) -> CorrectedColor:
         """Transform raw (R, G, B, dimming) into calibrated WiZ A60 RGBW / native-Kelvin output."""
         r0, g0, b0 = (max(0, min(255, int(c))) for c in rgb)
@@ -460,7 +512,12 @@ class GlassColorEngine:
                 35 if (p.enabled and p.full_satin_cover and min_visibility_floor is None) else WIZ_A60_MIN_DIMMING
             )
             floor = max(base_floor, min(60, int(env_floor))) if p.enabled else WIZ_A60_MIN_DIMMING
-            if p.enabled:
+            if p.enabled and preserve_dynamic_range:
+                # Preserve wide audio-driven dynamic range (linear map from 15..100 -> floor..cap)
+                d_norm = max(0.0, min(1.0, (d0 - 15.0) / 85.0))
+                eff_cap = max(floor, cap)
+                corr_dim = max(floor, min(eff_cap, int(round(floor + (eff_cap - floor) * d_norm))))
+            elif p.enabled:
                 opacity_lift = 1.0 + 0.25 * float(p.opacity)
                 d_norm = (d0 / 100.0) ** max(0.5, 1.0 - 0.35 * float(p.opacity))
                 corr_dim = max(floor, min(100, int(round(floor + (100 - floor) * min(1.0, d_norm * opacity_lift)))))

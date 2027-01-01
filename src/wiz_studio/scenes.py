@@ -14,7 +14,7 @@ import math
 import random
 from dataclasses import dataclass
 
-from .color_engine import kelvin_to_rgb255, lerp_rgb_oklab, oklch_to_srgb255
+from .color_engine import blend_higher_chroma_rgb, kelvin_to_rgb255, lerp_rgb_oklab, oklch_to_srgb255
 
 
 @dataclass
@@ -489,9 +489,9 @@ def make_normal_light_frame(kelvin: int, brightness: int, balance: int = 0) -> B
 def apply_fixture_mode(frame: BulbFrame, mode: str, t: float) -> BulbFrame:
     """Apply Directional Fixture Mode with strict L/R color isolation in stereo/pingpong."""
     if mode == "unified":
-        avg_rgb = lerp_rgb_oklab(frame.left_rgb, frame.right_rgb, 0.5)
-        avg_dim = max(frame.left_dimming, frame.right_dimming)
-        return BulbFrame(avg_rgb, avg_dim, avg_rgb, avg_dim)
+        merged_rgb = blend_higher_chroma_rgb(frame.left_rgb, frame.right_rgb)
+        peak_dim = max(frame.left_dimming, frame.right_dimming)
+        return BulbFrame(merged_rgb, peak_dim, merged_rgb, peak_dim)
     if mode == "pingpong":
         pan = 0.5 + 0.5 * math.sin(t * 1.15)
         l_dim = int(round(frame.left_dimming * (0.28 + 0.72 * (1.0 - pan))))
