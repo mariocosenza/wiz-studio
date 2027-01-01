@@ -1432,3 +1432,56 @@ def test_webcam_no_dshow_probe_and_caching(monkeypatch):
     refreshed = ss.list_webcams(force_refresh=True)
     assert refreshed == [{"index": 0, "label": "Test Cam"}]
     assert calls["count"] == 2
+
+
+def test_weather_dry_sky_and_multistep_radar_scale():
+    from wiz_studio.weather_sync import WeatherSnapshot, WeatherSyncService, radar_mmh_to_band, radar_mmh_to_palette
+
+    # 1. Dry weather (0.0 mm/h) is NEVER rainy even if stale weather_code says drizzle
+    dry_day = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=10, weather_code=51, is_day=1)
+    dry_night = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=10, weather_code=0, is_day=0)
+    dry_clouds = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=70, weather_code=3, is_day=1)
+    assert dry_day.is_rainy is False
+    assert dry_night.is_rainy is False
+    assert dry_day.is_thunderstorm is False
+    assert dry_day.radar_band == "dry"
+
+    ws = WeatherSyncService(lambda _s: None)
+    # Day clear -> steady warm-neutral daylight, zero ripple flicker
+    ws.snapshot = dry_day
+    d1 = ws.sample_radar_frame(t=0.5)
+    d2 = ws.sample_radar_frame(t=3.7)
+    assert d1 == d2
+    assert d1.left_dimming >= 80
+    # Night clear -> calm moonlit slate-blue, zero ripple flicker
+    ws.snapshot = dry_night
+    n1 = ws.sample_weather_frame(t=0.5)
+    n2 = ws.sample_weather_frame(t=4.2)
+    assert n1 == n2
+    assert n1.left_rgb[2] > n1.left_rgb[0]
+    assert n1.left_dimming < d1.left_dimming
+    # Dry overcast -> muted steady silver-mist
+    ws.snapshot = dry_clouds
+    c1 = ws.sample_weather_frame(t=1.0)
+    c2 = ws.sample_weather_frame(t=5.5)
+    assert c1 == c2
+
+    # 2. Multi-step radar precipitation bands & distinct color stops
+    assert radar_mmh_to_band(0.0) == "dry"
+    assert radar_mmh_to_band(0.5) == "light"
+    assert radar_mmh_to_band(2.5) == "moderate"
+    assert radar_mmh_to_band(7.0) == "heavy"
+    assert radar_mmh_to_band(15.0) == "storm"
+
+    pal_l = radar_mmh_to_palette(0.5)
+    pal_m = radar_mmh_to_palette(2.5)
+    pal_h = radar_mmh_to_palette(7.0)
+    pal_s = radar_mmh_to_palette(15.0)
+    assert len({pal_l, pal_m, pal_h, pal_s}) == 4
+
+    # 3. Simulated radar slider drives exact tiers cleanly
+    ws.snapshot = dry_day
+    r_dry = ws.sample_radar_frame(t=1.0, sim_radar_mmh=0.0)
+    r_storm = ws.sample_radar_frame(t=1.0, sim_radar_mmh=15.0)
+    assert r_dry == d1
+    assert r_storm.left_rgb != r_dry.left_rgb

@@ -186,7 +186,25 @@ export interface LiveState {
   lan_remote_enabled?: boolean;
   telem: { left: BulbTelem; right: BulbTelem };
   stats: { sent: number; skipped: number; recv: number; throttled: number; interval_ms: number; pkt_rate?: number; skip_pct?: number; avg_rtt_ms?: number | null };
-  weather: { city: string; temp: number | null; apparent_temp: number | null; sim_temp_c: number | null; rain: number; cloud: number; wind: number; cond_key: string; updated: boolean; updated_hhmm?: string; refresh_minutes?: number; next_refresh_s?: number | null; error: string };
+  weather: {
+    city: string;
+    temp: number | null;
+    apparent_temp: number | null;
+    sim_temp_c: number | null;
+    sim_radar_mmh?: number | null;
+    rain: number;
+    cloud: number;
+    wind: number;
+    is_day?: number;
+    weather_code?: number;
+    radar_band?: "dry" | "light" | "moderate" | "heavy" | "storm";
+    cond_key: string;
+    updated: boolean;
+    updated_hhmm?: string;
+    refresh_minutes?: number;
+    next_refresh_s?: number | null;
+    error: string;
+  };
   astro: { sunrise: string; sunset: string; solar_elev: number; solar_az: number; lunar_pct: number; lunar_key: string; sim_running: boolean; sim_hour: number | null };
   timer: { kind: string; text: string; target_it: string; target_en: string } | null;
   diag: { busy: boolean; progress: number; logs: string[]; scan_busy: boolean; scan_status: string; discovered: any[] };

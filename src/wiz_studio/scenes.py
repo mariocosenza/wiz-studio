@@ -537,6 +537,7 @@ class SceneEngine:
         astro_snap: object | None = None,
         weather_service: object | None = None,
         sim_temp_c: float | None = None,
+        sim_radar_mmh: float | None = None,
     ) -> BulbFrame:
         from .astro_sync import (
             compute_astro_snapshot,
@@ -563,14 +564,14 @@ class SceneEngine:
                     frame = sample_solar_frame(snap, ts)  # type: ignore[arg-type]
         elif sid == "live_weather":
             if weather_service is not None:
-                frame = weather_service.sample_weather_frame(ts)  # type: ignore[attr-defined]
+                frame = weather_service.sample_weather_frame(ts, astro=astro_snap)  # type: ignore[attr-defined]
             else:
                 frame = BulbFrame((180, 218, 255), 82, (200, 228, 255), 82)
         elif sid == "live_radar":
             if weather_service is not None:
-                frame = weather_service.sample_radar_frame(ts)  # type: ignore[attr-defined]
+                frame = weather_service.sample_radar_frame(ts, astro=astro_snap, sim_radar_mmh=sim_radar_mmh)  # type: ignore[attr-defined]
             else:
-                frame = self._marea_oceanica(ts)
+                frame = BulbFrame((72, 98, 152), 48, (80, 108, 162), 48)
         elif sid in STATIC_COLOR_FRAMES:
             l_rgb, r_rgb = STATIC_COLOR_FRAMES[sid]
             frame = BulbFrame(l_rgb, 100, r_rgb, 100)

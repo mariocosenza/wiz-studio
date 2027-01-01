@@ -355,6 +355,7 @@ class StudioEngine:
         self._astro_sim_start_t = 0.0
         self._astro_sim_hour: float | None = None
         self._sim_temp_c: float | None = None
+        self._sim_radar_mmh: float | None = None
         self._last_weather_poll = 0.0
         self._deadband_de_100 = WizUDPClient.DEFAULT_DEADBAND_DE
         self._max_fps_cap = 13
@@ -753,6 +754,7 @@ class StudioEngine:
                     astro_snap=self._current_astro(),
                     weather_service=self.weather_service,
                     sim_temp_c=self._sim_temp_c,
+                    sim_radar_mmh=self._sim_radar_mmh,
                 )
             elif mode == "solid":
                 raw = BulbFrame(self._solid_left, self._solid_dim, self._solid_right, self._solid_dim)
@@ -1061,9 +1063,13 @@ class StudioEngine:
                     "temp": w.temperature_c,
                     "apparent_temp": w.apparent_temp_c,
                     "sim_temp_c": self._sim_temp_c,
+                    "sim_radar_mmh": self._sim_radar_mmh,
                     "rain": w.rain_intensity_mmh,
                     "cloud": w.cloud_cover_pct,
                     "wind": w.wind_speed_kmh,
+                    "is_day": w.is_day if w.is_day is not None else (1 if astro.solar_elevation_deg > -2.0 else 0),
+                    "weather_code": w.weather_code,
+                    "radar_band": w.radar_band,
                     "cond_key": w.condition_key,
                     "updated": w.updated_at > 0,
                     "updated_hhmm": self.weather_service.last_refresh_hhmm,
@@ -1612,6 +1618,18 @@ class StudioEngine:
             if self._mode != "scene":
                 self._mode = "scene"
             return self._sim_temp_c
+
+    def set_radar_sim(self, mmh: float | None = None) -> float | None:
+        with self._lock:
+            if mmh is None:
+                self._sim_radar_mmh = None
+                return None
+            val = max(0.0, min(20.0, float(mmh)))
+            self._sim_radar_mmh = round(val, 1)
+            self._active_scene = "live_radar"
+            if self._mode != "scene":
+                self._mode = "scene"
+            return self._sim_radar_mmh
 
     def start_sleep_timer(self, minutes: int) -> bool:
         self.sleep_timer.start(max(1, int(minutes)))

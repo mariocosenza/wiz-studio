@@ -334,34 +334,52 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
 }) => {
   const mode = live?.mode ?? "normal";
   const sceneId = live?.active_scene ?? "";
-  const rainRate = live?.weather.rain ?? 0;
+  const simRadar = sceneId === "live_radar" ? live?.weather.sim_radar_mmh : null;
+  const rainRate =
+    simRadar !== null && simRadar !== undefined ? simRadar : (live?.weather.rain ?? 0);
+  const weatherCode = live?.weather.weather_code ?? 0;
   const cond = live?.weather.cond_key ?? "wx_clear";
   const cloudPct = live?.weather.cloud ?? 0;
   const solarElev = live?.astro.solar_elev ?? 22;
+  const isDay =
+    live?.weather.is_day !== undefined ? live.weather.is_day === 1 : solarElev > -2;
 
-  const isStorm =
-    mode === "scene" && (sceneId === "thunderstorm" || (sceneId === "live_weather" && cond === "wx_storm"));
-  const isSnow =
-    mode === "scene" && (sceneId === "live_weather" && cond === "wx_snow");
+  const isLiveWxScene =
+    mode === "scene" &&
+    (sceneId === "live_weather" || sceneId === "live_radar" || sceneId === "combined_env");
   const isRain =
     mode === "scene" &&
-    (sceneId === "live_radar" ||
-      sceneId === "rain_tokyo" ||
-      isStorm ||
-      ((sceneId === "live_weather" || sceneId === "combined_env") && rainRate > 0.05));
-  const isSunny =
-    solarElev > 4 &&
-    !isStorm &&
-    !isRain &&
-    (cond === "wx_clear" || (mode === "scene" && sceneId === "circadian"));
+    (sceneId === "rain_tokyo" ||
+      sceneId === "thunderstorm" ||
+      (isLiveWxScene && rainRate > 0.05));
+  const isStorm =
+    mode === "scene" &&
+    (sceneId === "thunderstorm" ||
+      (isLiveWxScene &&
+        rainRate > 0.05 &&
+        (rainRate > 10.0 || (weatherCode >= 95 && weatherCode <= 99))));
+  const isSnow =
+    mode === "scene" && sceneId === "live_weather" && cond === "wx_snow" && rainRate <= 0.05;
+  const isNight =
+    isLiveWxScene
+      ? !isDay
+      : solarElev < -2 || sceneId === "lunar_cycle" || sceneId === "thunderstorm";
   const isCloudy =
     isStorm ||
     isRain ||
-    cond === "wx_overcast" ||
-    cond === "wx_partly_cloudy" ||
-    cond === "wx_fog" ||
-    cloudPct >= 40;
-  const isNight = solarElev < -2 || sceneId === "lunar_cycle" || sceneId === "thunderstorm";
+    (isLiveWxScene
+      ? cloudPct >= 25
+      : cond === "wx_overcast" || cond === "wx_partly_cloudy" || cond === "wx_fog" || cloudPct >= 25);
+  const isSunny = !isNight && !isStorm && !isRain && cloudPct < 25;
+
+  const rainStreakColor =
+    isStorm || rainRate > 10.0
+      ? "#E879F9"
+      : rainRate >= 4.0
+        ? "#A78BFA"
+        : rainRate >= 1.0
+          ? "#38BDF8"
+          : "#67E8F9";
 
   const skyMat = useMemo(() => makeSkyShaderMaterial(), []);
   const moonTex = useMemo(() => makeMoonTexture(), []);
@@ -391,10 +409,22 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
     }
   }, [skyMat, isStorm, isNight, solarElev, isRain, cond]);
 
+  // Subtle clear-sky starfield visible through window on dry cloudless nights
+  const starPos = useMemo(() => {
+    const count = 80;
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      arr[i * 3] = -4.6 + Math.random() * 9.2;
+      arr[i * 3 + 1] = -0.3 + Math.random() * 2.9;
+      arr[i * 3 + 2] = -8.15;
+    }
+    return arr;
+  }, []);
+
   // Elongated angled rain streak LineSegments (zero square pixels!)
   const maxDrops = 170;
-  const dropCount = isStorm ? 165 : Math.max(35, Math.min(maxDrops, Math.round(35 + rainRate * 26)));
-  const rainSpeed = isStorm ? 2.1 : Math.min(2.3, 0.9 + rainRate * 0.28);
+  const dropCount = isStorm ? 165 : Math.max(24, Math.min(maxDrops, Math.round(24 + rainRate * 16)));
+  const rainSpeed = isStorm ? 2.1 : Math.min(2.4, 0.78 + rainRate * 0.16);
 
   const rainSeeds = useMemo(
     () =>
@@ -520,6 +550,16 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
         <planeGeometry args={[12.0, 6.4]} />
       </mesh>
 
+      {/* Clear Starry Night Sky (strictly dry & low cloud cover) */}
+      {isNight && !isCloudy && !isRain && !isStorm && (
+        <points>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" count={80} array={starPos} itemSize={3} />
+          </bufferGeometry>
+          <pointsMaterial color="#E2E8F0" size={0.045} transparent opacity={0.85} depthWrite={false} />
+        </points>
+      )}
+
       {/* High-res Moon (subtle lunar maria/craters + soft halo) or Sun raised high in window */}
       <group ref={orbRef as any}>
         <mesh>
@@ -577,10 +617,10 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
         </group>
       )}
 
-      {/* Elongated Angled Rain Streak Lines */}
+      {/* Elongated Angled Rain Streak Lines (strictly disabled when dry <= 0.05 mm/h) */}
       {isRain && (
         <lineSegments ref={rainLinesRef} geometry={rainGeo}>
-          <lineBasicMaterial color="#BAE6FD" transparent opacity={0.58} depthWrite={false} />
+          <lineBasicMaterial color={rainStreakColor} transparent opacity={isStorm ? 0.72 : 0.58} depthWrite={false} />
         </lineSegments>
       )}
 

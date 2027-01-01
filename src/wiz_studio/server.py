@@ -65,6 +65,7 @@ _ALLOWED_METHODS = {
     "set_coords",
     "set_astro_sim",
     "set_temp_sim",
+    "set_radar_sim",
     "start_sleep_timer",
     "start_scene_timer",
     "cancel_timers",

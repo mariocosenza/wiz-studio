@@ -39,41 +39,41 @@ class WeatherSnapshot:
     cloud_cover_pct: int = 0
     weather_code: int = 0
     wind_speed_kmh: float = 0.0
+    is_day: int | None = None
     updated_at: float = 0.0
     error: str = ""
 
     @property
     def is_thunderstorm(self) -> bool:
-        return 95 <= self.weather_code <= 99
+        return self.rain_intensity_mmh > 0.05 and (95 <= self.weather_code <= 99)
 
     @property
     def is_rainy(self) -> bool:
-        return self.rain_intensity_mmh > 0.05 or self.weather_code in (
-            51,
-            53,
-            55,
-            56,
-            57,
-            61,
-            63,
-            65,
-            66,
-            67,
-            80,
-            81,
-            82,
-            95,
-            96,
-            99,
-        )
+        # Strictly trust real precipitation rate so dry skies (0.0 mm/h) never show false rain
+        return self.rain_intensity_mmh > 0.05
 
     @property
     def is_snowy(self) -> bool:
-        return self.snowfall_cmh > 0.05 or self.weather_code in (71, 73, 75, 77, 85, 86)
+        return self.snowfall_cmh > 0.05 or (
+            self.rain_intensity_mmh > 0.05 and self.weather_code in (71, 73, 75, 77, 85, 86)
+        )
 
     @property
     def rain_intensity_mmh(self) -> float:
         return max(self.precipitation_mmh, self.rain_mmh + self.showers_mmh)
+
+    @property
+    def radar_band(self) -> str:
+        mmh = self.rain_intensity_mmh
+        if mmh <= 0.05:
+            return "dry"
+        if mmh < 1.0:
+            return "light"
+        if mmh < 4.0:
+            return "moderate"
+        if mmh <= 10.0:
+            return "heavy"
+        return "storm"
 
     @property
     def condition_key(self) -> str:
@@ -133,19 +133,16 @@ def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapsh
         {
             "latitude": f"{lat:.5f}",
             "longitude": f"{lon:.5f}",
-            "current": "temperature_2m,apparent_temperature,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m",
-            "minutely_15": "precipitation",
-            "forecast_minutely_15": 4,
+            "current": "temperature_2m,apparent_temperature,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,is_day",
             "timezone": "auto",
         }
     )
     url = f"https://api.open-meteo.com/v1/forecast?{params}"
     data = _http_get_json(url)
     cur = data.get("current") or {}
-    # Also inspect immediate minutely radar forecast peak so approaching rain registers
-    m15 = (data.get("minutely_15") or {}).get("precipitation") or []
-    radar_peak = max((float(x) for x in m15[:2] if x is not None), default=0.0)
-    precip = max(float(cur.get("precipitation") or 0.0), radar_peak * 0.8)
+    rain_now = float(cur.get("rain") or 0.0)
+    showers_now = float(cur.get("showers") or 0.0)
+    precip = max(float(cur.get("precipitation") or 0.0), rain_now + showers_now)
     return WeatherSnapshot(
         city=city,
         lat=lat,
@@ -155,12 +152,13 @@ def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapsh
         if cur.get("apparent_temperature") is not None
         else (float(cur["temperature_2m"]) if cur.get("temperature_2m") is not None else None),
         precipitation_mmh=round(precip, 2),
-        rain_mmh=float(cur.get("rain") or 0.0),
-        showers_mmh=float(cur.get("showers") or 0.0),
+        rain_mmh=rain_now,
+        showers_mmh=showers_now,
         snowfall_cmh=float(cur.get("snowfall") or 0.0),
         cloud_cover_pct=int(cur.get("cloud_cover") or 0),
         weather_code=int(cur.get("weather_code") or 0),
         wind_speed_kmh=float(cur.get("wind_speed_10m") or 0.0),
+        is_day=int(cur["is_day"]) if cur.get("is_day") is not None else None,
         updated_at=time.time(),
     )
 
@@ -197,6 +195,39 @@ def temp_c_to_rgb(temp_c: float) -> tuple[int, int, int]:
             frac = (tc - t0) / max(1e-6, (t1 - t0))
             return lerp_rgb_oklab(c0, c1, frac)
     return _TEMP_COLOR_STOPS[-1][1]
+
+
+def radar_mmh_to_band(mmh: float) -> str:
+    """Classify precipitation intensity (mm/h) into calibrated radar tiers."""
+    v = max(0.0, float(mmh))
+    if v <= 0.05:
+        return "dry"
+    if v < 1.0:
+        return "light"
+    if v < 4.0:
+        return "moderate"
+    if v <= 10.0:
+        return "heavy"
+    return "storm"
+
+
+def radar_mmh_to_palette(mmh: float) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Return (base_rgb, ripple_rgb) for the multi-step meteorological radar scale."""
+    band = radar_mmh_to_band(mmh)
+    if band == "light":
+        # 0.1 - 1.0 mm/h: Soft Aqua-Cyan
+        return (24, 178, 210), (84, 232, 245)
+    if band == "moderate":
+        # 1.0 - 4.0 mm/h: Deep Electric Blue-Teal
+        return (10, 96, 208), (0, 196, 224)
+    if band == "heavy":
+        # 4.0 - 10.0 mm/h: Intense Cobalt-Violet
+        return (32, 48, 220), (118, 42, 238)
+    if band == "storm":
+        # > 10.0 mm/h: Deep Storm Purple-Crimson
+        return (88, 16, 156), (210, 26, 98)
+    # 0.0 mm/h dry fallback
+    return (72, 98, 152), (72, 98, 152)
 
 
 def sample_simulated_apparent_temp(real_temp_c: float) -> float:
@@ -287,14 +318,37 @@ class WeatherSyncService:
 
         threading.Thread(target=_job, daemon=True).start()
 
-    def sample_weather_frame(self, t: float) -> BulbFrame:
+    @staticmethod
+    def _is_daytime(w: WeatherSnapshot, astro: AstroSnapshot | None = None) -> bool:
+        if w.is_day is not None:
+            return w.is_day == 1
+        if astro is not None:
+            return astro.solar_elevation_deg > -2.0
+        hour = datetime.datetime.now().hour
+        return 6 <= hour < 20
+
+    def _sample_dry_sky(self, w: WeatherSnapshot, astro: AstroSnapshot | None = None) -> BulbFrame:
+        """Calm, steady dry-sky atmosphere with zero rain-ripple flicker."""
+        daytime = self._is_daytime(w, astro)
+        if w.cloud_cover_pct >= 25:
+            # Partly cloudy / overcast dry silver-mist (no rain flicker)
+            if daytime:
+                return BulbFrame((168, 184, 206), 66, (182, 196, 214), 66)
+            return BulbFrame((96, 114, 148), 44, (104, 122, 156), 44)
+        if daytime:
+            # Clear sunny warm-neutral daylight
+            return BulbFrame((238, 240, 232), 85, (242, 242, 236), 85)
+        # Clear starry night moonlit slate-blue
+        return BulbFrame((72, 98, 152), 48, (80, 108, 162), 48)
+
+    def sample_weather_frame(self, t: float, astro: AstroSnapshot | None = None) -> BulbFrame:
         with self._lock:
             w = self.snapshot
 
         if w.is_thunderstorm:
-            return self._sample_storm(t)
+            return self._sample_rain_radar_mmh(w.rain_intensity_mmh, t, allow_lightning=True)
         if w.is_rainy:
-            return self._sample_rain_radar(w, t)
+            return self._sample_rain_radar_mmh(w.rain_intensity_mmh, t, allow_lightning=False)
         if w.is_snowy:
             l_p = 0.5 + 0.5 * math.sin(t * 0.45)
             r_p = 0.5 + 0.5 * math.sin(t * 0.45 + 2.1)
@@ -304,33 +358,23 @@ class WeatherSyncService:
                 lerp_rgb_oklab((165, 200, 255), (242, 248, 255), r_p),
                 int(round(56 + 22 * r_p)),
             )
-        if w.cloud_cover_pct >= 65:
-            # Overcast silver-blue clouds drifting gently between L & R
-            l_c = 0.5 + 0.5 * math.sin(t * 0.25)
-            r_c = 0.5 + 0.5 * math.sin(t * 0.25 + 1.9)
-            return BulbFrame(
-                lerp_rgb_oklab((135, 162, 198), (218, 226, 238), l_c),
-                int(round(58 + 18 * l_c)),
-                lerp_rgb_oklab((135, 162, 198), (218, 226, 238), r_c),
-                int(round(58 + 18 * r_c)),
-            )
-        if w.cloud_cover_pct >= 25:
-            # Partly cloudy sky-blue + sunlit silver
-            l_c = 0.5 + 0.5 * math.sin(t * 0.22)
-            r_c = 0.5 + 0.5 * math.sin(t * 0.22 + 2.4)
-            return BulbFrame(
-                lerp_rgb_oklab((115, 182, 255), (248, 246, 240), l_c * 0.65),
-                int(round(74 + 16 * l_c)),
-                lerp_rgb_oklab((115, 182, 255), (248, 246, 240), r_c * 0.65),
-                int(round(74 + 16 * r_c)),
-            )
-        # Clear sky calibrated daylight
-        return BulbFrame((200, 228, 255), 88, (218, 236, 255), 88)
+        # Strictly calm dry sky when precipitation <= 0.05 mm/h
+        return self._sample_dry_sky(w, astro)
 
-    def sample_radar_frame(self, t: float) -> BulbFrame:
+    def sample_radar_frame(
+        self,
+        t: float,
+        astro: AstroSnapshot | None = None,
+        sim_radar_mmh: float | None = None,
+    ) -> BulbFrame:
         with self._lock:
             w = self.snapshot
-        return self._sample_rain_radar(w, t)
+        mmh = max(0.0, float(sim_radar_mmh)) if sim_radar_mmh is not None else w.rain_intensity_mmh
+        if mmh <= 0.05:
+            # Dry sky: calm clear/moonlit/cloudy atmosphere, ZERO rain ripples
+            return self._sample_dry_sky(w, astro)
+        allow_lightning = (sim_radar_mmh is not None and mmh > 10.0) or (95 <= w.weather_code <= 99) or mmh > 10.0
+        return self._sample_rain_radar_mmh(mmh, t, allow_lightning=allow_lightning)
 
     def sample_temperature_frame(self, t: float, sim_temp_c: float | None = None) -> BulbFrame:
         """Left bulb = real temp (temperature_2m); Right bulb = apparent temp (apparent_temperature)."""
@@ -387,20 +431,44 @@ class WeatherSyncService:
             )
         return sky
 
-    def _sample_rain_radar(self, w: WeatherSnapshot, t: float) -> BulbFrame:
-        mmh = w.rain_intensity_mmh
-        # Light drizzle: slow gentle ripples; heavy radar rain: fast deep cyan pulses
-        speed = 0.65 + min(3.2, mmh * 0.45)
-        depth = min(1.0, 0.30 + mmh * 0.14)
-        l_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed), 2.2)
-        r_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed + 2.3), 2.2)
-        base = (16, 46, 128)
-        drop = (0, 212, 255)
+    def _sample_rain_radar_mmh(self, mmh: float, t: float, *, allow_lightning: bool = False) -> BulbFrame:
+        band = radar_mmh_to_band(mmh)
+        base, drop = radar_mmh_to_palette(mmh)
+
+        if band == "light":
+            speed, depth, base_d, span_d = 0.85, 0.55, 42.0, 26.0
+        elif band == "moderate":
+            speed, depth, base_d, span_d = 1.55, 0.80, 38.0, 44.0
+        elif band == "heavy":
+            speed, depth, base_d, span_d = 2.45, 0.95, 36.0, 56.0
+        else:  # storm (> 10 mm/h)
+            speed, depth, base_d, span_d = 3.10, 1.0, 34.0, 60.0
+
+        l_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed), 2.1)
+        r_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed + 2.3), 2.1)
         l_rgb = lerp_rgb_oklab(base, drop, l_pulse * depth)
         r_rgb = lerp_rgb_oklab(base, drop, r_pulse * depth)
-        l_dim = int(round(35 + 62 * l_pulse * min(1.0, 0.45 + mmh * 0.12)))
-        r_dim = int(round(35 + 62 * r_pulse * min(1.0, 0.45 + mmh * 0.12)))
+        l_dim = int(round(max(24.0, min(98.0, base_d + span_d * l_pulse))))
+        r_dim = int(round(max(24.0, min(98.0, base_d + span_d * r_pulse))))
+
+        if allow_lightning:
+            if t >= self._next_bolt_t:
+                self._bolt_start_t = t
+                self._bolt_side = self._rng.choice([0, 1])
+                self._next_bolt_t = t + self._rng.uniform(2.5, 6.2)
+            dt = t - self._bolt_start_t
+            if 0.0 <= dt < 0.7:
+                env = min(1.0, math.exp(-((dt - 0.04) ** 2) / 0.0024) + 0.7 * math.exp(-((dt - 0.20) ** 2) / 0.004))
+                if self._bolt_side == 0:
+                    l_rgb = lerp_rgb_oklab(l_rgb, (238, 232, 255), env)
+                    l_dim = int(round(min(100.0, l_dim + (100.0 - l_dim) * env)))
+                else:
+                    r_rgb = lerp_rgb_oklab(r_rgb, (238, 232, 255), env)
+                    r_dim = int(round(min(100.0, r_dim + (100.0 - r_dim) * env)))
         return BulbFrame(l_rgb, l_dim, r_rgb, r_dim)
+
+    def _sample_rain_radar(self, w: WeatherSnapshot, t: float) -> BulbFrame:
+        return self._sample_rain_radar_mmh(w.rain_intensity_mmh, t, allow_lightning=w.is_thunderstorm)
 
     def _sample_storm(self, t: float) -> BulbFrame:
         if t >= self._next_bolt_t:
