@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend:
+    name: Python Lint & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --dev
+      - name: Ruff lint check
+        run: uv run ruff check --select E9,F63,F7,F82 src app.py main.py tests
+      - name: Import smoke check
+        run: uv run python -c "import wiz_studio.server, wiz_studio.engine, wiz_studio.color_engine; print('IMPORTS_OK')"
+      - name: Run pytest
+        run: uv run pytest -v
+
+  frontend:
+    name: React TypeScript & Vite Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: TypeScript check & Vite build
+        run: npm run build

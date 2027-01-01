@@ -1,0 +1,10 @@
+{
+  "shadow_15": [0.94, 1.06, 0.98],
+  "midtone_50": [0.92, 1.08, 0.96],
+  "bright_100": [0.88, 1.12, 0.92],
+  "gamma_r": 1.04,
+  "gamma_g": 0.96,
+  "gamma_b": 1.08,
+  "magenta_green_trim": 0.28,
+  "white_output_mode": "hybrid_rgbw"
+}

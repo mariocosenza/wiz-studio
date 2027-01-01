@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #070b14;
+  }
+  body {
+    @apply bg-[#070B14] text-[#F8FAFC] overflow-x-hidden antialiased;
+  }
+  input[type="range"] {
+    @apply appearance-none h-2 rounded-full bg-white/[0.12] outline-none cursor-pointer;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    @apply appearance-none w-4 h-4 rounded-full bg-white transition-transform;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), 0 0 12px rgba(96, 165, 250, 0.65);
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.16);
+  }
+  input[type="color"] {
+    @apply w-9 h-7 rounded-full border-0 bg-white/10 p-0.5 cursor-pointer ring-1 ring-white/25;
+  }
+  select option {
+    background-color: #161d2e;
+    color: #f8fafc;
+  }
+}
+
+/* Single clean frosted-glass surface on inner tab cards (zero double-box wrapper) */
+.glass-card {
+  @apply rounded-[28px] bg-slate-950/65 backdrop-blur-xl border border-white/10
+         shadow-[0_20px_50px_rgba(0,0,0,0.45)];
+}
+
+/* Slim floating pill bar for header & single-row telemetry strip */
+.glass-bar {
+  @apply rounded-full bg-slate-950/65 backdrop-blur-xl border border-white/10
+         shadow-[0_12px_32px_rgba(0,0,0,0.38)];
+}
+
+/* Lightweight inner sub-surfaces (subtle, zero heavy nested boxes) */
+.glass-tile {
+  @apply rounded-2xl bg-white/[0.04] transition-all;
+}
+
+.preset-card {
+  @apply rounded-2xl bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.06]
+         transition-all duration-200;
+}
+.preset-card:hover {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34), 0 0 24px var(--preset-glow, rgba(59, 130, 246, 0.22));
+}
+
+.studio-btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold
+         text-[#F8FAFC] bg-white/[0.07] hover:bg-white/[0.14]
+         active:translate-y-px transition-all whitespace-nowrap backdrop-blur-md;
+}
+
+.studio-btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold
+         bg-gradient-to-b from-blue-400 via-blue-500 to-indigo-600 text-white
+         shadow-[0_8px_24px_rgba(59,130,246,0.42)] hover:brightness-110 active:translate-y-px transition-all whitespace-nowrap;
+}
+
+.studio-input {
+  @apply rounded-full border border-white/[0.1] bg-[#161E30]/85 px-4 py-2 text-xs text-[#F8FAFC]
+         outline-none transition focus:border-blue-400/70 focus:ring-2 focus:ring-blue-500/25 backdrop-blur-md;
+}
+
+select.studio-input {
+  @apply cursor-pointer appearance-none pr-8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23CBD5E1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+.dock-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+.dock-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.dock-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dock-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.42);
+  border-radius: 9999px;
+}
+.dock-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.65);
+}

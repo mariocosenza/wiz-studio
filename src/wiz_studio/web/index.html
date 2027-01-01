@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WiZ Studio</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzFFMjUzOCIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwRTExMUEiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InJpbSIgeDE9IjAlIiB5MT0iMCUiIHgyPSIwJSIgeTI9IjEwMCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSJyZ2JhKDI1NSwyNTUsMjU1LDAuMjgpIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0icmdiYSgyNTUsMjU1LDI1NSwwLjAzKSIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxyYWRpYWxHcmFkaWVudCBpZD0iZ2xvd0wiIGN4PSIzNCUiIGN5PSI1MiUiIHI9IjQ4JSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNGRkI4NEQiIHN0b3Atb3BhY2l0eT0iMC45NSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjQ4JSIgc3RvcC1jb2xvcj0iI0VDNDg5OSIgc3RvcC1vcGFjaXR5PSIwLjU4Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iI0VDNDg5OSIgc3RvcC1vcGFjaXR5PSIwIi8+CiAgICA8L3JhZGlhbEdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJnbG93UiIgY3g9IjY2JSIgY3k9IjUyJSIgcj0iNDglIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzY3RThGOSIgc3RvcC1vcGFjaXR5PSIwLjk1Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iNDglIiBzdG9wLWNvbG9yPSIjM0I4MkY2IiBzdG9wLW9wYWNpdHk9IjAuNTgiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjM0I4MkY2IiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvcmFkaWFsR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJlYW1MIiB4MT0iNTAlIiB5MT0iMCUiIHgyPSIwJSIgeTI9IjEwMCUiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjRjU5RTBCIiBzdG9wLW9wYWNpdHk9IjAuODIiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI1NSUiIHN0b3AtY29sb3I9IiNFQzQ4OTkiIHN0b3Atb3BhY2l0eT0iMC4zNCIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNFQzQ4OTkiIHN0b3Atb3BhY2l0eT0iMCIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmVhbVIiIHgxPSI1MCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzIyRDNFRSIgc3RvcC1vcGFjaXR5PSIwLjgyIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iNTUlIiBzdG9wLWNvbG9yPSIjM0I4MkY2IiBzdG9wLW9wYWNpdHk9IjAuMzQiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjM0I4MkY2IiBzdG9wLW9wYWNpdHk9IjAiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8Y2xpcFBhdGggaWQ9InNxdWlyY2xlIj4KICAgICAgPHJlY3QgeD0iOCIgeT0iOCIgd2lkdGg9IjI0MCIgaGVpZ2h0PSIyNDAiIHJ4PSI1OCIgcnk9IjU4Ii8+CiAgICA8L2NsaXBQYXRoPgogICAgPGNsaXBQYXRoIGlkPSJsZWZ0SGFsZiI+CiAgICAgIDxyZWN0IHg9IjgiIHk9IjgiIHdpZHRoPSIxMTciIGhlaWdodD0iMjQwIi8+CiAgICA8L2NsaXBQYXRoPgogICAgPGNsaXBQYXRoIGlkPSJyaWdodEhhbGYiPgogICAgICA8cmVjdCB4PSIxMzEiIHk9IjgiIHdpZHRoPSIxMTciIGhlaWdodD0iMjQwIi8+CiAgICA8L2NsaXBQYXRoPgogIDwvZGVmcz4KICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQwIiBoZWlnaHQ9IjI0MCIgcng9IjU4IiByeT0iNTgiIGZpbGw9InVybCgjYmcpIi8+CiAgPGcgY2xpcC1wYXRoPSJ1cmwoI3NxdWlyY2xlKSI+CiAgICA8Y2lyY2xlIGN4PSI4OCIgY3k9IjEzNCIgcj0iMTA4IiBmaWxsPSJ1cmwoI2dsb3dMKSIgY2xpcC1wYXRoPSJ1cmwoI2xlZnRIYWxmKSIvPgogICAgPGNpcmNsZSBjeD0iMTY4IiBjeT0iMTM0IiByPSIxMDgiIGZpbGw9InVybCgjZ2xvd1IpIiBjbGlwLXBhdGg9InVybCgjcmlnaHRIYWxmKSIvPgogICAgPHBvbHlnb24gcG9pbnRzPSIxMjIsOTQgNzYsOTQgMTgsMjQyIDEyMiwyNDIiIGZpbGw9InVybCgjYmVhbUwpIi8+CiAgICA8cG9seWdvbiBwb2ludHM9IjEzNCw5NCAxODAsOTQgMjM4LDI0MiAxMzQsMjQyIiBmaWxsPSJ1cmwoI2JlYW1SKSIvPgogICAgPHJlY3QgeD0iNTIiIHk9IjQyIiB3aWR0aD0iMTUyIiBoZWlnaHQ9IjE0IiByeD0iNyIgZmlsbD0iIzMzNDE1NSIgc3Ryb2tlPSJyZ2JhKDI1NSwyNTUsMjU1LDAuMjgpIiBzdHJva2Utd2lkdGg9IjIiLz4KICAgIDxwYXRoIGQ9Ik01OCw1NiBDNTgsMTA4IDExOCwxMTggMTIyLDExOCBMMTIyLDU2IFoiIGZpbGw9IiNGQkJGMjQiIGZpbGwtb3BhY2l0eT0iMC43MiIgc3Ryb2tlPSIjRkRFNjhBIiBzdHJva2Utd2lkdGg9IjIiLz4KICAgIDxjaXJjbGUgY3g9Ijk0IiBjeT0iODIiIHI9IjE4IiBmaWxsPSIjRkVGM0M3IiBmaWxsLW9wYWNpdHk9IjAuODgiLz4KICAgIDxwYXRoIGQ9Ik0xOTgsNTYgQzE5OCwxMDggMTM4LDExOCAxMzQsMTE4IEwxMzQsNTYgWiIgZmlsbD0iIzIyRDNFRSIgZmlsbC1vcGFjaXR5PSIwLjcyIiBzdHJva2U9IiNBNUYzRkMiIHN0cm9rZS13aWR0aD0iMiIvPgogICAgPGNpcmNsZSBjeD0iMTYyIiBjeT0iODIiIHI9IjE4IiBmaWxsPSIjRTBGMkZFIiBmaWxsLW9wYWNpdHk9IjAuODgiLz4KICAgIDxyZWN0IHg9IjEyMCIgeT0iNDIiIHdpZHRoPSIxNiIgaGVpZ2h0PSI4MiIgcng9IjYiIGZpbGw9IiMxNDE4MjQiIHN0cm9rZT0iIzY0NzQ4QiIgc3Ryb2tlLXdpZHRoPSIyIi8+CiAgPC9nPgogIDxyZWN0IHg9IjgiIHk9IjgiIHdpZHRoPSIyNDAiIGhlaWdodD0iMjQwIiByeD0iNTgiIHJ5PSI1OCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ1cmwoI3JpbSkiIHN0cm9rZS13aWR0aD0iMyIvPgo8L3N2Zz4K" />
+<style>
+  :root {
+    --bg: #0c0f16;
+    --aura-l: rgba(245, 158, 11, 0.22);
+    --aura-r: rgba(56, 189, 248, 0.22);
+    --glass-top: rgba(38, 46, 65, 0.72);
+    --glass-bot: rgba(20, 24, 35, 0.88);
+    --glass-2: rgba(34, 42, 58, 0.84);
+    --rim: rgba(255, 255, 255, 0.16);
+    --border: rgba(148, 163, 184, 0.18);
+    --border-hi: rgba(148, 163, 184, 0.34);
+    --text: #f8fafc;
+    --text-2: #cbd5e1;
+    --text-3: #94a3b8;
+    --accent: #3b82f6;
+    --accent-2: #6366f1;
+    --green: #22c55e;
+    --red: #ef4444;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px; overflow: hidden; user-select: none;
+  }
+
+  /* Dynamic ambient room aura & subtle grain behind glass */
+  .aura-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .aura-orb {
+    position: absolute; width: 62vw; height: 62vw; border-radius: 50%;
+    filter: blur(110px); opacity: 0.9; transition: background 0.35s ease;
+    animation: breathe 9s ease-in-out infinite alternate;
+  }
+  #auraL { left: -18vw; top: -18vw; background: var(--aura-l); }
+  #auraR { right: -18vw; top: -18vw; background: var(--aura-r); animation-delay: -4.5s; }
+  @keyframes breathe { 0% { transform: scale(1); } 100% { transform: scale(1.1); } }
+  .grain {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .app { position: relative; z-index: 2; display: flex; flex-direction: column; height: 100vh; padding: 12px 16px 10px; gap: 10px; }
+
+  /* Layered Glassmorphic Surfaces */
+  .glass {
+    background: linear-gradient(180deg, var(--glass-top) 0%, var(--glass-bot) 100%);
+    backdrop-filter: blur(20px) saturate(145%);
+    -webkit-backdrop-filter: blur(20px) saturate(145%);
+    border: 1px solid var(--border);
+    border-top: 1px solid var(--rim);
+    border-radius: var(--radius);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  header {
+    display: flex; align-items: center; gap: 9px; padding: 8px 14px; flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 16px; letter-spacing: -0.02em; white-space: nowrap; }
+  .brand-logo { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35); }
+  .spacer { flex: 1; }
+
+  /* Tactile 3D Buttons & Pills */
+  .btn, .pill, .tab-btn, .seg-btn {
+    position: relative; cursor: pointer; font-family: inherit; white-space: nowrap;
+    transition: transform 0.12s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  }
+  .btn {
+    background: linear-gradient(180deg, #323c52 0%, #232a3b 100%);
+    border: 1px solid var(--border-hi); border-top-color: rgba(255,255,255,0.22);
+    color: var(--text); border-radius: 10px; padding: 7px 14px; font-size: 12px; font-weight: 600;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.16);
+  }
+  .btn:hover { background: linear-gradient(180deg, #3c4863 0%, #2b3449 100%); border-color: #60a5fa; transform: translateY(-1px); }
+  .btn:active { transform: translateY(1px); box-shadow: 0 2px 5px rgba(0,0,0,0.45), inset 0 2px 4px rgba(0,0,0,0.35); }
+  .btn.active {
+    background: linear-gradient(180deg, #2d4c85 0%, #1d325a 100%);
+    border-color: #60a5fa; color: #fff;
+    box-shadow: 0 0 16px rgba(59,130,246,0.35), inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #5294ff 0%, #3b82f6 52%, #4f46e5 100%);
+    border-color: #93c5fd; color: #fff; font-weight: 700;
+    box-shadow: 0 6px 18px rgba(59,130,246,0.45), inset 0 1px 0 rgba(255,255,255,0.38);
+  }
+  .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+  .btn-danger {
+    background: linear-gradient(180deg, #5b283b 0%, #3b1c28 100%);
+    border-color: #f47292; color: #ffe4ec;
+    box-shadow: 0 4px 12px rgba(244,114,146,0.22), inset 0 1px 0 rgba(255,255,255,0.18);
+  }
+  .btn-resume {
+    background: linear-gradient(180deg, #226645 0%, #15402b 100%);
+    border-color: #4ade80; color: #dcfce7;
+    box-shadow: 0 4px 14px rgba(34,197,94,0.32), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .btn-xs { padding: 4px 10px; font-size: 11px; border-radius: 8px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: linear-gradient(180deg, rgba(46,56,77,0.85) 0%, rgba(28,35,50,0.92) 100%);
+    border: 1px solid var(--border-hi); border-top-color: rgba(255,255,255,0.2);
+    color: var(--text); border-radius: 999px; padding: 6px 13px; font-size: 12px; font-weight: 600;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+  .pill:hover { border-color: #60a5fa; transform: translateY(-1px); }
+  .pill.active { background: linear-gradient(180deg, #2d4c85 0%, #1d325a 100%); border-color: #60a5fa; box-shadow: 0 0 14px rgba(59,130,246,0.38); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .dot.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .dot.off { background: var(--red); box-shadow: 0 0 8px rgba(239,68,68,0.6); }
+
+  .timer-pill {
+    display: none; align-items: center; gap: 8px;
+    background: linear-gradient(180deg, rgba(59,130,246,0.35), rgba(37,99,235,0.28));
+    border: 1px solid #93c5fd; border-radius: 999px; padding: 4px 7px 4px 12px;
+    font-size: 12px; font-weight: 700; box-shadow: 0 0 16px rgba(59,130,246,0.4);
+  }
+  .timer-pill.show { display: inline-flex; }
+
+  /* Help '?' Glass Badge */
+  .qbadge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 17px; border-radius: 50%;
+    background: rgba(148,163,184,0.18); border: 1px solid rgba(255,255,255,0.25);
+    color: #dbeafe; font-size: 11px; font-weight: 700; cursor: help; margin-left: 4px;
+  }
+
+  /* 3D HERO ROOM STAGE */
+  .hero { padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; flex-shrink: 0; }
+  .canvas-wrap { position: relative; width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); box-shadow: inset 0 2px 16px rgba(0,0,0,0.65); }
+  #roomCanvas { width: 100%; height: 214px; display: block; background: #0f141e; cursor: default; }
+  .room-hint {
+    position: absolute; top: 8px; right: 10px; pointer-events: none;
+    background: rgba(15,20,30,0.66); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 999px;
+    padding: 3px 10px; font-size: 11px; color: var(--text-2);
+  }
+  #surfacePopover {
+    position: fixed; display: none; z-index: 50; padding: 10px 12px;
+    background: rgba(24,30,44,0.95); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.24); border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.6); gap: 8px; align-items: center;
+  }
+  #surfacePopover.show { display: flex; }
+
+  .hero-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .bulb-meter {
+    display: flex; align-items: center; gap: 8px; flex: 1; min-width: 175px;
+    background: rgba(19,24,36,0.75); border: 1px solid var(--border);
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.5); border-radius: 10px; padding: 6px 10px;
+  }
+  .swatch-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.8); flex-shrink: 0; box-shadow: 0 0 8px rgba(255,255,255,0.2); }
+  .meter-track { flex: 1; height: 6px; background: #0e131d; border-radius: 4px; overflow: hidden; box-shadow: inset 0 1px 3px rgba(0,0,0,0.7); }
+  .meter-fill { height: 100%; border-radius: 4px; transition: width 0.08s linear; }
+  .seg-group {
+    display: inline-flex; background: rgba(15,19,28,0.82); border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; gap: 3px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.55);
+  }
+  .seg-btn { border: none; background: transparent; color: var(--text-2); border-radius: 7px; padding: 5px 10px; font-size: 11px; font-weight: 600; }
+  .seg-btn.active { background: linear-gradient(180deg, #3b63a8, #234075); color: #fff; box-shadow: 0 2px 8px rgba(59,130,246,0.4), inset 0 1px 0 rgba(255,255,255,0.22); }
+  .cap-box { display: flex; align-items: center; gap: 8px; min-width: 195px; font-size: 11px; color: var(--text-2); }
+
+  /* Tabs */
+  nav.tabs { display: flex; gap: 7px; overflow-x: auto; padding: 2px 2px 4px; flex-shrink: 0; }
+  .tab-btn {
+    background: linear-gradient(180deg, rgba(35,43,60,0.82), rgba(21,26,38,0.9));
+    border: 1px solid var(--border); border-top-color: rgba(255,255,255,0.16);
+    color: var(--text-2); border-radius: 11px; padding: 8px 14px; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 7px; box-shadow: 0 4px 12px rgba(0,0,0,0.32);
+  }
+  .tab-btn:hover { color: #fff; border-color: #60a5fa; transform: translateY(-1px); }
+  .tab-btn.active {
+    background: linear-gradient(180deg, #2d4d87 0%, #1d325b 100%);
+    border-color: #60a5fa; color: #fff;
+    box-shadow: 0 0 18px rgba(59,130,246,0.38), inset 0 1px 0 rgba(255,255,255,0.26);
+  }
+  .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+  .tab-dot.live { background: #7dd3fc; box-shadow: 0 0 9px #38bdf8; }
+
+  main { flex: 1; overflow-y: auto; padding-right: 4px; }
+  main::-webkit-scrollbar { width: 8px; }
+  main::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.32); border-radius: 4px; }
+  .view { display: none; flex-direction: column; gap: 13px; padding-bottom: 18px; }
+  .view.active { display: flex; }
+
+  .card { padding: 15px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .card-title { font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .title-l { display: inline-flex; align-items: center; gap: 4px; }
+  .sub { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 10px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--text-2); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+
+  input[type="text"], input[type="number"], input[type="time"], select {
+    background: rgba(17,22,33,0.88); border: 1px solid var(--border-hi);
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.45);
+    color: var(--text); border-radius: 9px; padding: 7px 11px; font-size: 12px; outline: none; font-family: inherit;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus { border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(59,130,246,0.28); }
+  select option { background: #1d2330; color: #f8fafc; }
+  input[type="color"] { width: 42px; height: 32px; border: 1px solid var(--border-hi); border-radius: 8px; background: #1a2030; cursor: pointer; padding: 2px; }
+
+  /* Recessed Metallic Hardware Sliders */
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; flex: 1; height: 7px;
+    background: linear-gradient(180deg, #0d111a 0%, #1d2433 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 5px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.7); outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 35%, #ffffff 0%, #dbeafe 42%, #3b82f6 100%);
+    border: 2px solid #f8fafc; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6), 0 0 10px rgba(59,130,246,0.55);
+  }
+  input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .cb-row { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+
+  /* 3D Preset & Scene Cards */
+  .preset-card {
+    background: linear-gradient(180deg, rgba(46,56,78,0.78), rgba(24,30,44,0.9));
+    border: 1px solid var(--border-hi); border-top-color: rgba(255,255,255,0.2);
+    border-radius: 13px; padding: 12px; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.38); transition: all 0.16s ease;
+  }
+  .preset-card:hover { transform: translateY(-2px); border-color: #60a5fa; box-shadow: 0 10px 22px rgba(0,0,0,0.48), 0 0 16px rgba(59,130,246,0.25); }
+  .preset-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; }
+
+  .scene-card {
+    background: linear-gradient(180deg, rgba(42,50,70,0.82), rgba(22,27,39,0.92));
+    border: 1px solid var(--border); border-top-color: rgba(255,255,255,0.18);
+    border-radius: 14px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
+    min-height: 102px; box-shadow: 0 6px 18px rgba(0,0,0,0.36); transition: all 0.18s ease;
+  }
+  .scene-card:hover { transform: translateY(-3px); border-color: #60a5fa; box-shadow: 0 12px 26px rgba(0,0,0,0.5), 0 0 18px rgba(59,130,246,0.28); }
+  .scene-card.active { border: 2px solid #60a5fa; background: linear-gradient(180deg, #284579, #1a2d52); box-shadow: 0 0 22px rgba(59,130,246,0.42); }
+  .scene-bar { height: 7px; width: 100%; }
+  .scene-body { padding: 10px 13px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .scene-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .scene-orb { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.5); box-shadow: 0 0 8px rgba(255,255,255,0.2); }
+  .scene-desc { font-size: 11px; color: var(--text-2); line-height: 1.38; }
+
+  /* 2D Ceiling Color Match Pad */
+  .pad2d-wrap { position: relative; width: 100%; height: 168px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.22); box-shadow: inset 0 2px 12px rgba(0,0,0,0.55); cursor: crosshair; }
+  #tintPad2D { width: 100%; height: 100%; display: block; }
+  .pad-lbl { position: absolute; font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.9); text-shadow: 0 1px 4px rgba(0,0,0,0.9); pointer-events: none; }
+  .pad-puck {
+    position: absolute; width: 20px; height: 20px; border-radius: 50%;
+    border: 2.5px solid #fff; background: rgba(255,255,255,0.28);
+    box-shadow: 0 0 14px rgba(255,255,255,0.9), 0 2px 6px rgba(0,0,0,0.7);
+    transform: translate(-50%, -50%); pointer-events: none;
+  }
+
+  /* Photo Eyedropper Modal */
+  .modal-back {
+    position: fixed; inset: 0; z-index: 80; display: none; align-items: center; justify-content: center;
+    background: rgba(6, 9, 15, 0.78); backdrop-filter: blur(10px); padding: 20px;
+  }
+  .modal-back.show { display: flex; }
+  .modal { width: min(680px, 92vw); max-height: 88vh; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  #photoCanvas { width: 100%; max-height: 360px; border-radius: 10px; background: #0f141e; border: 1px solid var(--border-hi); cursor: crosshair; }
+
+  /* Spectrum Canvas */
+  #specCanvas { width: 100%; height: 122px; display: block; border-radius: 10px; background: #101521; border: 1px solid var(--border); box-shadow: inset 0 2px 10px rgba(0,0,0,0.6); }
+
+  /* Stat tiles, Tables, Logs */
+  .stat-tile {
+    background: linear-gradient(180deg, rgba(40,49,68,0.78), rgba(22,27,39,0.88));
+    border: 1px solid var(--border); border-top-color: rgba(255,255,255,0.14);
+    border-radius: 11px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .stat-k { font-size: 10px; color: var(--text-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat-v { font-size: 15px; font-weight: 700; color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-2); background: rgba(30,37,52,0.85); font-weight: 600; }
+  .log-box { background: #0e131e; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-family: Consolas, monospace; font-size: 11px; color: #dbeafe; min-height: 100px; max-height: 175px; overflow-y: auto; white-space: pre-wrap; box-shadow: inset 0 2px 8px rgba(0,0,0,0.5); }
+  .rule-card { background: rgba(32,39,55,0.85); border: 1px solid var(--border-hi); border-radius: 11px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .day-pill { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border-hi); background: #19202e; color: var(--text-2); font-size: 11px; font-weight: 600; cursor: pointer; }
+  .day-pill.on { background: #264378; border-color: #60a5fa; color: #fff; }
+  .progress-wrap { flex: 1; height: 10px; background: #101622; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #3b82f6, #818cf8); transition: width 0.2s; }
+  .badge-spec { background: rgba(59,130,246,0.18); border: 1px solid rgba(96,165,250,0.45); border-radius: 9px; padding: 6px 11px; font-size: 11px; font-weight: 700; color: #dbeafe; }
+
+  /* Floating Glassmorphic Tooltip */
+  #gTooltip {
+    position: fixed; z-index: 120; pointer-events: none; max-width: 290px;
+    background: rgba(20, 26, 40, 0.94); backdrop-filter: blur(18px);
+    border: 1px solid rgba(147, 197, 253, 0.45); border-top-color: rgba(255,255,255,0.32);
+    border-radius: 10px; padding: 8px 11px; font-size: 11.5px; line-height: 1.42; color: #f1f5f9;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.6), 0 0 16px rgba(59,130,246,0.18);
+    opacity: 0; transform: translateY(4px); transition: opacity 0.14s ease, transform 0.14s ease;
+  }
+  #gTooltip.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="aura-layer"><div class="aura-orb" id="auraL"></div><div class="aura-orb" id="auraR"></div></div>
+<div class="grain"></div>
+
+<div class="app">
+  <!-- HEADER -->
+  <header class="glass">
+    <div class="brand">
+      <img class="brand-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiIiB4MT0iMCUiIHkxPSIwJSIgeDI9IjEwMCUiIHkyPSIxMDAlIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjMUUyNTM4Ii8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjMEUxMTFBIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3QgeD0iOCIgeT0iOCIgd2lkdGg9IjI0MCIgaGVpZ2h0PSIyNDAiIHJ4PSI1OCIgZmlsbD0idXJsKCNiKSIvPjxwb2x5Z29uIHBvaW50cz0iMTIyLDk0IDc2LDk0IDE4LDI0MiAxMjIsMjQyIiBmaWxsPSIjRjU5RTBCIiBmaWxsLW9wYWNpdHk9IjAuNTUiLz48cG9seWdvbiBwb2ludHM9IjEzNCw5NCAxODAsOTQgMjM4LDI0MiAxMzQsMjQyIiBmaWxsPSIjMjJEM0VFIiBmaWxsLW9wYWNpdHk9IjAuNTUiLz48cmVjdCB4PSI1MiIgeT0iNDIiIHdpZHRoPSIxNTIiIGhlaWdodD0iMTQiIHJ4PSI3IiBmaWxsPSIjNDc1NTY5Ii8+PHBhdGggZD0iTTU4LDU2IEM1OCwxMDggMTE4LDExOCAxMjIsMTE4IEwxMjIsNTYgWiIgZmlsbD0iI0ZCQkYyNCIvPjxwYXRoIGQ9Ik0xOTgsNTYgQzE5OCwxMDggMTM4LDExOCAxMzQsMTE4IEwxMzQsNTYgWiIgZmlsbD0iIzIyRDNFRSIvPjxyZWN0IHg9IjEyMCIgeT0iNDIiIHdpZHRoPSIxNiIgaGVpZ2h0PSI4MiIgcng9IjYiIGZpbGw9IiMxNDE4MjQiLz48L3N2Zz4=" alt="WiZ Studio" />
+      <span>WiZ Studio</span>
+    </div>
+    <button class="pill" id="leftPill" onclick="switchTab('network')" data-tip-it="Stato connessione della lampadina Sinistra. Clicca per aprire Diagnostica Rete." data-tip-en="Left bulb connection status. Click to open Network Diagnostics."><span class="dot" id="leftDot"></span><span id="leftPillTxt">SX · —</span></button>
+    <button class="pill" id="rightPill" onclick="switchTab('network')" data-tip-it="Stato connessione della lampadina Destra. Clicca per aprire Diagnostica Rete." data-tip-en="Right bulb connection status. Click to open Network Diagnostics."><span class="dot" id="rightDot"></span><span id="rightPillTxt">DX · —</span></button>
+    <div class="timer-pill" id="timerPill"><span id="timerPillTxt">--:--</span><button class="btn btn-xs" onclick="api('cancel_timers')" data-i18n="cancel">Annulla</button></div>
+    <div class="spacer"></div>
+    <button class="btn" id="langBtn" onclick="toggleLang()" data-tip-it="Cambia istantaneamente la lingua tra Italiano e Inglese." data-tip-en="Switch the interface language instantly between Italian and English.">IT / EN</button>
+    <button class="btn active" id="powerBtn" onclick="togglePower()" data-i18n="pwr_on" data-tip-it="Accende o spegne entrambe le lampadine tramite comando UDP setState." data-tip-en="Turns both bulbs on or off via UDP setState.">Accese</button>
+    <button class="btn btn-danger" id="releaseBtn" onclick="toggleRelease()" data-i18n="release" data-tip-it="Ferma tutti gli invii UDP così l'app ufficiale WiZ v2, Alexa e Google Home riprendono subito il controllo." data-tip-en="Stops all UDP traffic so WiZ v2 app, Alexa, and Google Home immediately regain full control.">Rilascia a WiZ</button>
+  </header>
+
+  <!-- 3D PERSPECTIVE LIVING ROOM HERO STAGE -->
+  <section class="hero glass">
+    <div class="canvas-wrap">
+      <canvas id="roomCanvas"></canvas>
+      <div class="room-hint" id="roomHint">Clicca plafoniera, pareti o mobili per campionare i colori</div>
+    </div>
+    <div class="hero-controls">
+      <div class="bulb-meter" data-tip-it="Colore e luminosità effettivi della lampadina Sinistra." data-tip-en="Live output color and brightness of the Left bulb.">
+        <div class="swatch-dot" id="lSwatch"></div><span style="font-weight:700;font-size:11px" id="lLbl">SX</span>
+        <div class="meter-track"><div class="meter-fill" id="lFill"></div></div>
+        <span style="font-weight:700;font-size:11px;min-width:34px;text-align:right" id="lPct">—%</span>
+      </div>
+      <div class="bulb-meter" data-tip-it="Colore e luminosità effettivi della lampadina Destra." data-tip-en="Live output color and brightness of the Right bulb.">
+        <div class="swatch-dot" id="rSwatch"></div><span style="font-weight:700;font-size:11px" id="rLbl">DX</span>
+        <div class="meter-track"><div class="meter-fill" id="rFill"></div></div>
+        <span style="font-weight:700;font-size:11px;min-width:34px;text-align:right" id="rPct">—%</span>
+      </div>
+      <div class="seg-group" id="fixtureGroup" data-tip-it="Scegli se i due lati restano 100% indipendenti, uniti alla massima potenza (1612 lm) o in alternanza spaziale." data-tip-en="Choose independent Left/Right beams, mirrored full power (1612 lm), or alternating spatial pan.">
+        <button class="seg-btn active" data-fm="stereo" onclick="setFixture('stereo')" data-i18n="fm_stereo">Stereo 100% Isolato</button>
+        <button class="seg-btn" data-fm="unified" onclick="setFixture('unified')" data-i18n="fm_unified">Unificata 1612 lm</button>
+        <button class="seg-btn" data-fm="pingpong" onclick="setFixture('pingpong')" data-i18n="fm_pp">Ping-Pong</button>
+      </div>
+      <div class="seg-group" data-tip-it="Confronta la luce corretta per il vetro giallo (Calibrata) con il segnale originale non corretto (Raw)." data-tip-en="Compare glass-compensated light (Calibrated) against the raw uncorrected signal.">
+        <button class="seg-btn active" id="prevCalBtn" onclick="setPrevRaw(false)" data-i18n="prev_cal">Calibrata</button>
+        <button class="seg-btn" id="prevRawBtn" onclick="setPrevRaw(true)" data-i18n="prev_raw">Raw</button>
+      </div>
+      <div class="cap-box" data-tip-it="Limita la luminosità massima globale su tutte le modalità (es. 60% la sera per non abbagliare)." data-tip-en="Caps maximum room brightness globally across every mode.">
+        <span data-i18n="max_cap" style="white-space:nowrap">Max:</span>
+        <input type="range" id="maxCapSlider" min="10" max="100" value="100" oninput="pushBounds()" />
+        <strong id="maxCapVal">100%</strong>
+      </div>
+    </div>
+  </section>
+
+  <!-- TACTILE PILL TABS -->
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="normal" onclick="switchTab('normal')"><span class="tab-dot" id="td-normal"></span><span data-i18n="t_normal">Luce Normale</span></button>
+    <button class="tab-btn" data-tab="screen" onclick="switchTab('screen')"><span class="tab-dot" id="td-screen"></span><span data-i18n="t_screen">Sync Schermo</span></button>
+    <button class="tab-btn" data-tab="audio" onclick="switchTab('audio')"><span class="tab-dot" id="td-audio"></span><span data-i18n="t_audio">Sync Musica</span></button>
+    <button class="tab-btn" data-tab="scenes" onclick="switchTab('scenes')"><span class="tab-dot" id="td-scene"></span><span data-i18n="t_scenes">Scene (35)</span></button>
+    <button class="tab-btn" data-tab="weather" onclick="switchTab('weather')"><span data-i18n="t_weather">Meteo &amp; Sole/Luna</span></button>
+    <button class="tab-btn" data-tab="timers" onclick="switchTab('timers')"><span data-i18n="t_timers">Timer &amp; Automazioni</span></button>
+    <button class="tab-btn" data-tab="calibration" onclick="switchTab('calibration')"><span class="tab-dot" id="td-calibrate"></span><span data-i18n="t_cal">Calibrazione</span></button>
+    <button class="tab-btn" data-tab="network" onclick="switchTab('network')"><span data-i18n="t_net">Diagnostica Rete</span></button>
+  </nav>
+
+  <!-- VIEWS -->
+  <main>
+    <!-- 1. LUCE NORMALE -->
+    <section class="view active" id="view-normal">
+      <div class="card glass">
+        <div class="card-title"><span class="title-l"><span data-i18n="nl_presets">Preset Quotidiani</span><span class="qbadge" data-tip-it="Ogni preset usa la curva anti-magenta WiZ A60 per ottenere bianchi puliti anche sotto il vetro giallo satinato." data-tip-en="Each preset runs through the anti-magenta WiZ A60 curve for clean whites even behind yellow frosted glass.">?</span></span></div>
+        <div class="grid-5" id="normalPresets"></div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="nl_manual">Regolazione Temperatura e Bilanciamento</span></div>
+        <div class="grid-3">
+          <div class="field" data-tip-it="Sceglie il bianco da 2200K (molto caldo) a 6500K (luce diurna fredda), entro i limiti fisici della WiZ A60." data-tip-en="Adjusts white warmth from 2200K (very warm) to 6500K (cool daylight), matching WiZ A60 hardware limits."><label><span data-i18n="kelvin">Temperatura (2200–6500K)</span><strong id="nlKVal">4500 K</strong></label><input type="range" id="nlK" min="2200" max="6500" step="50" value="4500" oninput="pushNormal()" /></div>
+          <div class="field" data-tip-it="Regola la luminosità da 1% (notturna ultra-soffusa scalata a dimming 10) fino al 100%." data-tip-en="Adjusts brightness from 1% (scaled ultra-dim nightlight at dimming 10) up to 100%."><label><span data-i18n="brightness">Luminosità (1–100%)</span><strong id="nlDVal">90%</strong></label><input type="range" id="nlD" min="1" max="100" value="90" oninput="pushNormal()" /></div>
+          <div class="field" data-tip-it="Sposta la luce verso il lato Sinistro o Destro della stanza per ridurre l'intensità dell'altro lato." data-tip-en="Shifts output toward Left or Right side of the room by dimming the opposite bulb."><label><span data-i18n="balance">Bilanciamento SX / DX</span><strong id="nlBVal">0%</strong></label><input type="range" id="nlB" min="-100" max="100" value="0" oninput="pushNormal()" /></div>
+        </div>
+        <div class="row"><button class="btn btn-primary" onclick="pushNormal()" data-i18n="apply_nl">Attiva Luce Normale</button></div>
+      </div>
+    </section>
+
+    <!-- 2. SYNC SCHERMO -->
+    <section class="view" id="view-screen">
+      <div class="card glass">
+        <div class="card-title"><span class="title-l"><span data-i18n="scr_title">Sync Schermo Ambilight</span><span class="qbadge" data-tip-it="Campiona la metà sinistra dello schermo (0%–50%) per la lampadina SX e la metà destra (50%–100%) per la DX, senza mescolare i fasci." data-tip-en="Samples strict Left half (0%–50%) for the Left bulb and Right half (50%–100%) for the Right bulb with zero overlap.">?</span></span><span class="sub" id="scrPerf">—</span></div>
+        <div class="grid-2">
+          <div class="field"><label data-i18n="monitor">Monitor</label><select id="scrMonitor" onchange="pushScreen()"></select></div>
+          <div class="field"><label data-i18n="scr_mode">Intensità</label>
+            <div class="row">
+              <button class="btn active" id="si-bright" onclick="setScreenInt('bright')" data-i18n="si_bright" data-tip-it="Escursione ampia 45%–100%: ideale per giochi e film d'azione." data-tip-en="Wide 45%–100% range: ideal for gaming and action movies.">Luminoso</button>
+              <button class="btn" id="si-mid" onclick="setScreenInt('mid')" data-i18n="si_mid" data-tip-it="Escursione equilibrata 25%–75% per visione serale." data-tip-en="Balanced 25%–75% range for comfortable evening viewing.">Medio</button>
+              <button class="btn" id="si-dim" onclick="setScreenInt('dim')" data-i18n="si_dim" data-tip-it="Escursione soffusa 15%–40% senza affaticare la vista." data-tip-en="Subtle 15%–40% ambient range for dark rooms.">Soffuso</button>
+            </div>
+          </div>
+          <div class="field" data-tip-it="Rende più morbidi i cambi rapidi tra le scene del video." data-tip-en="Smooths rapid color changes between video cuts."><label><span data-i18n="scr_smooth">Fluidità Transizione</span><strong id="scrSmVal">35%</strong></label><input type="range" id="scrSm" min="0" max="80" value="35" oninput="pushScreen()" /></div>
+          <div class="field" data-tip-it="Ignora i grigi spenti ed esalta i colori dominanti in spazio OKLab." data-tip-en="Ignores dull grays and emphasizes vivid OKLab colors."><label><span data-i18n="scr_sat">Saturazione OKLab</span><strong id="scrSatVal">1.25×</strong></label><input type="range" id="scrSat" min="50" max="220" value="125" oninput="pushScreen()" /></div>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <label class="cb-row" data-tip-it="Rileva e rimuove automaticamente le bande nere dei film 21:9." data-tip-en="Automatically detects and crops black letterbox bars in movies."><input type="checkbox" id="scrCrop" checked onchange="pushScreen()" /><span data-i18n="scr_crop">Ritaglia bande nere</span></label>
+          <span class="sub" data-i18n="scr_strict">Split rigoroso 50% SX / 50% DX — zero sovrapposizione</span>
+        </div>
+        <div class="row"><button class="btn btn-primary" onclick="api('set_mode','screen')" data-i18n="act_screen">Attiva Sync Schermo</button></div>
+      </div>
+    </section>
+
+    <!-- 3. SYNC MUSICA -->
+    <section class="view" id="view-audio">
+      <div class="card glass">
+        <div class="card-title"><span class="title-l"><span data-i18n="aud_title">Sync Musica Stereo WASAPI</span><span class="qbadge" data-tip-it="L'AGC normalizza brani piano e drop forti mentre il rilevatore Spectral Flux fa saltare colore e luminosità (15%→100%) ad ogni colpo di basso o rullante." data-tip-en="Rolling 3s AGC keeps both quiet songs and loud drops punchy while Spectral Flux jumps hue & brightness (15%→100%) on bass/snare hits.">?</span></span><span class="sub" id="audStatus">—</span></div>
+        <canvas id="specCanvas"></canvas>
+        <div class="grid-3">
+          <div class="field"><label data-i18n="aud_dev">Dispositivo Loopback</label><select id="audDev" onchange="pushAudio()"></select></div>
+          <div class="field"><label data-i18n="aud_mode">Modalità Reattiva</label>
+            <select id="audMode" onchange="pushAudio()">
+              <option value="stereo_pan">Panoramica Stereo L/R</option>
+              <option value="bass_treble">Divisione Bassi / Alti</option>
+              <option value="spectral_flow">Flusso Spettrale OKLab</option>
+            </select>
+          </div>
+          <div class="field"><label data-i18n="aud_pal">Palette Colori</label><select id="audPal" onchange="pushAudio()"></select></div>
+          <div class="field" data-tip-it="Aumenta l'impatto dei battiti e l'escursione tra quiete e picco." data-tip-en="Increases beat punch and dynamic swing between quiet passages and drops."><label><span data-i18n="aud_punch">Reattività</span><strong id="audPunchVal">135%</strong></label><input type="range" id="audPunch" min="50" max="220" value="135" oninput="pushAudio()" /></div>
+          <div class="field" data-tip-it="Frequenza massima considerata sub-basso per far scattare i colpi." data-tip-en="Upper frequency bound for sub-bass hit detection."><label><span data-i18n="aud_xo">Crossover Bassi</span><strong id="audXoVal">140 Hz</strong></label><input type="range" id="audXo" min="60" max="260" value="140" oninput="pushAudio()" /></div>
+          <div class="field" data-tip-it="Amplificazione extra dell'analizzatore di spettro FFT." data-tip-en="Extra gain applied to the FFT spectrum analyzer."><label><span data-i18n="aud_sens">Sensibilità FFT</span><strong id="audSensVal">1.35×</strong></label><input type="range" id="audSens" min="40" max="300" value="135" oninput="pushAudio()" /></div>
+        </div>
+        <div class="row"><button class="btn btn-primary" onclick="api('set_mode','audio')" data-i18n="act_audio">Attiva Sync Musica</button></div>
+      </div>
+    </section>
+
+    <!-- 4. SCENE (35 SPAZIALI) -->
+    <section class="view" id="view-scenes">
+      <div class="card glass">
+        <div class="row" style="justify-content:space-between">
+          <div class="row" id="catPills">
+            <button class="pill active" data-cat="all" onclick="setCat('all')">Tutte (35)</button>
+            <button class="pill" data-cat="nature" onclick="setCat('nature')">Natura</button>
+            <button class="pill" data-cat="scifi" onclick="setCat('scifi')">Sci-Fi &amp; Gaming</button>
+            <button class="pill" data-cat="relax" onclick="setCat('relax')">Relax &amp; Focus</button>
+            <button class="pill" data-cat="party" onclick="setCat('party')">Party</button>
+            <button class="pill" data-cat="env" onclick="setCat('env')">Meteo &amp; Astri</button>
+          </div>
+          <input type="text" id="sceneSearch" placeholder="Cerca scene..." oninput="renderScenes()" style="min-width:210px" />
+        </div>
+        <div class="grid-3">
+          <div class="field" data-tip-it="Velocità di animazione di tutte le 35 scene procedurali." data-tip-en="Animation speed multiplier across all 35 procedural scenes."><label><span data-i18n="sc_speed">Velocità</span><strong id="scSpVal">1.0×</strong></label><input type="range" id="scSp" min="20" max="300" value="100" oninput="pushSceneOpts()" /></div>
+          <div class="field" data-tip-it="Ritarda nel tempo la lampadina Destra rispetto alla Sinistra per creare onde che attraversano la stanza." data-tip-en="Delays the Right bulb phase relative to Left so waves travel across the room."><label><span class="title-l"><span data-i18n="sc_phase">Sfasamento SX/DX</span><span class="qbadge" data-tip-it="0.0s sincronizza i cicli; 1.5s–3.0s crea un effetto movimento netto da sinistra verso destra." data-tip-en="0.0s keeps both sides in phase; 1.5s–3.0s makes waves sweep from Left to Right.">?</span></span><strong id="scPhVal">0.0s</strong></label><input type="range" id="scPh" min="0" max="600" value="0" oninput="pushSceneOpts()" /></div>
+          <div class="field" data-tip-it="Scala la luminosità delle scene prima del tetto massimo globale." data-tip-en="Scales scene brightness before the global max cap."><label><span data-i18n="sc_bright">Luminosità Scene</span><strong id="scBrVal">90%</strong></label><input type="range" id="scBr" min="10" max="100" value="90" oninput="pushSceneOpts()" /></div>
+        </div>
+        <div class="grid-3" id="scenesGrid"></div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="solid_title">Controllo Manuale Dual-Color</span></div>
+        <div class="row">
+          <label class="cb-row"><input type="color" id="solL" value="#00d2ff" /><span data-i18n="left">Sinistra</span></label>
+          <label class="cb-row"><input type="color" id="solR" value="#ff50b9" /><span data-i18n="right">Destra</span></label>
+          <div class="field" style="flex:1;min-width:160px"><label><span data-i18n="brightness">Luminosità</span><strong id="solDVal">85%</strong></label><input type="range" id="solD" min="1" max="100" value="85" oninput="document.getElementById('solDVal').textContent=this.value+'%'" /></div>
+          <button class="btn btn-primary" onclick="applySolid()" data-i18n="apply">Applica</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. METEO, RADAR & SOLE/LUNA -->
+    <section class="view" id="view-weather">
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="wx_title">Meteo Live &amp; Radar Precipitazioni (Open-Meteo)</span><button class="btn btn-primary btn-xs" onclick="api('refresh_weather')" data-i18n="wx_ref">Aggiorna Ora</button></div>
+        <div class="row">
+          <input type="text" id="wxCity" placeholder="Città (es. Napoli, Roma)..." style="flex:1;min-width:180px" />
+          <button class="btn" onclick="geocodeCity()" data-i18n="wx_find">Trova Città</button>
+          <input type="number" step="0.0001" id="latIn" style="width:110px" onchange="pushCoords()" />
+          <input type="number" step="0.0001" id="lonIn" style="width:110px" onchange="pushCoords()" />
+        </div>
+        <div class="grid-5">
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_city">Località</span><span class="stat-v" id="wxCityV">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_temp">Temperatura</span><span class="stat-v" id="wxTempV">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_rain">Radar Pioggia</span><span class="stat-v" id="wxRainV">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_cloud">Nuvole</span><span class="stat-v" id="wxCloudV">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_wind">Vento</span><span class="stat-v" id="wxWindV">—</span></div>
+        </div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="astro_title">Motore Astronomico Sole &amp; Luna</span><button class="btn" id="simBtn" onclick="toggleSim()" data-i18n="sim_24h" data-tip-it="Esegue un'anteprima veloce dell'intero ciclo giorno/notte e del moto solare nella stanza 3D." data-tip-en="Plays a fast 30-second preview of the full 24h solar/lunar sky cycle inside the 3D room.">Simula 24h in 30s</button></div>
+        <div class="grid-5">
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_sr">Alba</span><span class="stat-v" id="asSr">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_ss">Tramonto</span><span class="stat-v" id="asSs">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_elev">Elevazione</span><span class="stat-v" id="asEl">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_moon">Fase Lunare</span><span class="stat-v" id="asMoon">—</span></div>
+          <div class="stat-tile"><span class="stat-k" data-i18n="st_sim">Ora Simulata</span><span class="stat-v" id="asSim">—</span></div>
+        </div>
+        <div class="field"><input type="range" id="simSlider" min="0" max="1439" value="720" oninput="scrubSim(this.value)" /></div>
+      </div>
+    </section>
+
+    <!-- 6. TIMER & AUTOMAZIONI -->
+    <section class="view" id="view-timers">
+      <div class="grid-2">
+        <div class="card glass">
+          <div class="card-title"><span data-i18n="tm_sleep">Timer Spegnimento Graduale</span></div>
+          <p class="sub" data-i18n="tm_sleep_sub">Negli ultimi 5 minuti scala verso 2200K / 1% visivo prima di inviare setState: false.</p>
+          <div class="row">
+            <button class="btn" onclick="startSleep(15)">15 min</button>
+            <button class="btn" onclick="startSleep(30)">30 min</button>
+            <button class="btn" onclick="startSleep(45)">45 min</button>
+            <button class="btn" onclick="startSleep(60)">60 min</button>
+          </div>
+          <div class="row">
+            <input type="number" id="sleepCustom" min="1" max="180" value="20" style="width:90px" />
+            <button class="btn btn-primary" onclick="startSleep(+document.getElementById('sleepCustom').value)" data-i18n="start">Avvia</button>
+            <button class="btn" onclick="api('cancel_timers')" data-i18n="cancel">Annulla</button>
+          </div>
+        </div>
+        <div class="card glass">
+          <div class="card-title"><span data-i18n="tm_dur">Timer Durata Scena</span></div>
+          <div class="field"><label data-i18n="duration">Durata (min)</label><input type="number" id="durMin" min="1" max="240" value="30" /></div>
+          <div class="field"><label data-i18n="then_do">Al termine esegui</label><select id="durAct"></select></div>
+          <div class="row"><button class="btn btn-primary" onclick="startSceneTimer()" data-i18n="start">Avvia</button><button class="btn" onclick="api('cancel_timers')" data-i18n="cancel">Annulla</button></div>
+        </div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="sched_title">Programma Orario Giornaliero (Sveglia &amp; Automazioni)</span><button class="btn btn-xs btn-primary" onclick="addRule()" data-i18n="add_rule">+ Nuova Regola</button></div>
+        <div id="rulesList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </section>
+
+    <!-- 7. CALIBRAZIONE VISIVA (ROOM PHOTO + 2D CEILING PAD) -->
+    <section class="view" id="view-calibration">
+      <div class="grid-2">
+        <div class="card glass">
+          <div class="card-title">
+            <span class="title-l"><span data-i18n="pad_title">Cosa vedi sul soffitto? (Pad 2D)</span><span class="qbadge" data-tip-it="Proietta bianco puro sulle lampadine. Se sul soffitto appare troppo rosa/magenta trascina il puntino verso Verde; se troppo giallo trascinalo verso Blu." data-tip-en="Projects pure white onto both bulbs. Drag toward Green if the ceiling looks pinkish/magenta, or toward Blue if it looks yellow.">?</span></span>
+            <button class="btn btn-xs" onclick="api('set_calibration_swatch','#ffffff')" data-i18n="proj_white">Proietta Bianco</button>
+          </div>
+          <div class="pad2d-wrap" id="padWrap">
+            <canvas id="tintPad2D"></canvas>
+            <div class="pad-lbl" style="left:8px;top:50%;transform:translateY(-50%)">← Verde</div>
+            <div class="pad-lbl" style="right:8px;top:50%;transform:translateY(-50%)">Magenta →</div>
+            <div class="pad-lbl" style="top:6px;left:50%;transform:translateX(-50%)">↑ Blu</div>
+            <div class="pad-lbl" style="bottom:6px;left:50%;transform:translateX(-50%)">↓ Giallo</div>
+            <div class="pad-puck" id="padPuck"></div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <select id="whiteMode" onchange="pushCurve()">
+              <option value="hybrid_rgbw">RGBW Ibrido (Bilanciato Verde)</option>
+              <option value="native_kelvin">Kelvin Nativo WiZ (temp)</option>
+            </select>
+            <button class="btn btn-xs" onclick="resetCurve()" data-i18n="reset">Reset Curva</button>
+          </div>
+        </div>
+
+        <div class="card glass">
+          <div class="card-title">
+            <span data-i18n="cal_cover">Superfici Stanza &amp; Foto Reale</span>
+            <button class="btn btn-primary btn-xs" onclick="openPhotoModal()" data-i18n="load_photo" data-tip-it="Carica una foto della tua stanza e clicca su soffitto, pareti o mobili per campionare i colori reali." data-tip-en="Upload a smartphone photo of your room and click surfaces to sample real colors.">Carica Foto Stanza</button>
+          </div>
+          <div class="row">
+            <select id="profSelect" onchange="selectProfile(this.value)" style="flex:1"></select>
+            <select id="coverPreset" onchange="applyCoverPreset(this.value)">
+              <option value="Vetro Satinato Giallo">Vetro Satinato Giallo</option>
+              <option value="Vetro Ambra">Vetro Ambra</option>
+              <option value="Bianco Opaco">Bianco Opaco</option>
+              <option value="Nessuno">Nessuno</option>
+              <option value="Custom">Custom</option>
+            </select>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <label class="cb-row" data-tip-it="Colore della copertura in vetro della plafoniera." data-tip-en="Color tint of your ceiling lamp cover."><input type="color" id="coverHex" value="#e0b836" oninput="pushGlass()" /><span>Soffitto</span></label>
+            <label class="cb-row" data-tip-it="Colore pittura parete Sinistra." data-tip-en="Paint color of your Left wall."><input type="color" id="wallLHex" value="#e6e8ec" oninput="pushGlass()" /><span>Parete SX</span></label>
+            <label class="cb-row" data-tip-it="Colore pittura parete Destra." data-tip-en="Paint color of your Right wall."><input type="color" id="wallRHex" value="#e6e8ec" oninput="pushGlass()" /><span>Parete DX</span></label>
+            <label class="cb-row" data-tip-it="Tono dominante di divano, armadio o pavimento." data-tip-en="Dominant tone of sofa, furniture, or floor."><input type="color" id="furnHex" value="#8c7b6b" oninput="pushGlass()" /><span>Mobili</span></label>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label><span data-i18n="opacity">Opacità Vetro</span><strong id="opVal">78%</strong></label><input type="range" id="opSlider" min="0" max="100" value="78" oninput="pushGlass()" /></div>
+            <div class="field"><label><span data-i18n="refl_comp">Comp. Riflesso</span><strong id="reflVal">25%</strong></label><input type="range" id="reflSlider" min="0" max="100" value="25" oninput="pushGlass()" /></div>
+          </div>
+          <div class="row">
+            <label class="cb-row"><input type="checkbox" id="glassEn" checked onchange="pushGlass()" /><span data-i18n="enabled">Attiva</span></label>
+            <label class="cb-row" data-tip-it="Riduce residui rosso/verde sui blu intensi per evitare effetti verde-acqua." data-tip-en="Crushes residual red/green leakage on deep blues so they stay cobalt."><input type="checkbox" id="deepBlueCb" checked onchange="pushGlass()" /><span data-i18n="deep_blue">Blu Profondo</span></label>
+            <label class="cb-row" data-tip-it="Usa il LED bianco freddo nativo 'c' per far passare bianchi nitidi attraverso il vetro giallo." data-tip-en="Uses native cool white 'c' LED to punch clean neutral whites through yellow glass."><input type="checkbox" id="cwCb" checked onchange="pushGlass()" /><span data-i18n="cw_help">Bianco 'c'</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="wiz_sw">Test Rapido Colori Riferimento (Parete)</span></div>
+        <div class="row">
+          <button class="btn" onclick="api('set_calibration_swatch','#ffffff')" data-i18n="sw_w">Bianco 6500K</button>
+          <button class="btn" onclick="api('set_calibration_swatch','#00ffff')" data-i18n="sw_c">Ciano</button>
+          <button class="btn" onclick="api('set_calibration_swatch','#1955ff')" data-i18n="sw_b">Blu Reale</button>
+          <button class="btn" onclick="api('set_calibration_swatch','#ff00ff')" data-i18n="sw_m">Magenta</button>
+          <button class="btn" onclick="api('set_mode','normal')" data-i18n="exit">Esci</button>
+          <div class="spacer"></div>
+          <span class="sub" style="min-width:140px"><span data-i18n="min_floor">Min Floor:</span> <strong id="mfVal">10%</strong></span>
+          <input type="range" id="minFloorSlider" min="10" max="60" value="10" oninput="pushBounds()" style="max-width:160px" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. DIAGNOSTICA RETE -->
+    <section class="view" id="view-network">
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="net_ip">Gestione IP Statici &amp; Telemetria</span><span class="badge-spec" id="specBadge">WiZ A60 E27 (929003601024) · 8.5W · 806 lm · 2200–6500K</span></div>
+        <div class="grid-2">
+          <div class="field"><label data-i18n="ip_l">IP Lampadina Sinistra</label><input type="text" id="ipL" /><span class="sub" id="telemL">—</span></div>
+          <div class="field"><label data-i18n="ip_r">IP Lampadina Destra</label><input type="text" id="ipR" /><span class="sub" id="telemR">—</span></div>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" onclick="saveIps()" data-i18n="save_ping">Salva IP e Pinga</button>
+          <button class="btn" onclick="swapIps()" data-i18n="swap_lr">Inverti SX / DX</button>
+          <button class="btn" onclick="api('ping_now')" data-i18n="ping_now">Pinga Ora</button>
+        </div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="diag_title">Test Comunicazione &amp; Flash Spaziale (4 Step)</span></div>
+        <div class="row"><button class="btn btn-primary" onclick="api('run_diagnostic')" data-i18n="run_diag">Esegui Test &amp; Flash SX/DX</button><div class="progress-wrap"><div class="progress-fill" id="diagProg"></div></div></div>
+        <div class="log-box" id="diagLogs"></div>
+      </div>
+      <div class="card glass">
+        <div class="card-title"><span data-i18n="disc_title">Ricerca Automatica Rete (UDP 38899)</span><div class="row"><span class="sub" id="scanStatus">Idle</span><button class="btn btn-primary btn-xs" onclick="api('scan_network')" data-i18n="scan_net">Scansiona Rete</button></div></div>
+        <table><thead><tr><th>IP</th><th>MAC</th><th>Model</th><th>FW</th><th>RSSI</th><th>State</th><th>Assign</th></tr></thead><tbody id="discBody"></tbody></table>
+      </div>
+      <div class="card glass">
+        <div class="card-title" style="cursor:pointer" onclick="const e=document.getElementById('advBody');e.style.display=e.style.display==='none'?'grid':'none'"><span data-i18n="adv_net">Impostazioni Avanzate Anti-Flooding</span><span class="sub" id="statsLbl">—</span></div>
+        <div id="advBody" style="display:none;gap:14px" class="grid-2">
+          <div class="field"><label><span>Max UDP FPS</span><strong id="fpsCapVal">13 FPS</strong></label><input type="range" id="fpsCap" min="6" max="13" value="13" oninput="pushAdvNet()" /></div>
+          <div class="field"><label><span>Deadband OKLab ΔE</span><strong id="deVal">2.5 ΔE</strong></label><input type="range" id="deSlider" min="0" max="100" value="25" oninput="pushAdvNet()" /></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- CLICK-TO-PAINT SURFACE POPOVER -->
+<div id="surfacePopover">
+  <strong id="popTitle" style="font-size:12px">Superficie</strong>
+  <input type="color" id="popColor" oninput="onPopColor(this.value)" />
+  <button class="btn btn-xs" onclick="document.getElementById('surfacePopover').classList.remove('show')">OK</button>
+</div>
+
+<!-- PHOTO EYEDROPPER MODAL -->
+<div class="modal-back" id="photoModal">
+  <div class="modal glass">
+    <div class="card-title"><span>Contagocce Foto Stanza</span><button class="btn btn-xs" onclick="closePhotoModal()">Chiudi</button></div>
+    <div class="row">
+      <input type="file" id="photoFile" accept="image/*" onchange="loadPhotoFile(this.files[0])" />
+      <select id="photoTarget">
+        <option value="cover">Copertura Soffitto</option>
+        <option value="wall_l">Parete Sinistra</option>
+        <option value="wall_r">Parete Destra</option>
+        <option value="furn">Arredamento</option>
+      </select>
+      <span class="swatch-dot" id="photoSampleDot"></span>
+      <span class="sub" id="photoSampleHex">Clicca un pixel</span>
+    </div>
+    <canvas id="photoCanvas"></canvas>
+  </div>
+</div>
+
+<!-- FLOATING GLASSMORPHIC TOOLTIP -->
+<div id="gTooltip"></div>
+
+<script>
+const I18N = {
+  it: {
+    cancel:"Annulla", pwr_on:"Accese", pwr_off:"Spente", release:"Rilascia a WiZ", resume:"Riprendi Controllo",
+    fm_stereo:"Stereo 100% Isolato", fm_unified:"Unificata 1612 lm", fm_pp:"Ping-Pong",
+    prev_cal:"Calibrata", prev_raw:"Raw", max_cap:"Max:",
+    room_hint:"Clicca plafoniera, pareti o mobili nella stanza 3D per calibrare",
+    t_normal:"Luce Normale", t_screen:"Sync Schermo", t_audio:"Sync Musica", t_scenes:"Scene (35)",
+    t_weather:"Meteo & Sole/Luna", t_timers:"Timer & Automazioni", t_cal:"Calibrazione", t_net:"Diagnostica Rete",
+    nl_presets:"Preset Quotidiani", nl_manual:"Regolazione Temperatura e Bilanciamento",
+    kelvin:"Temperatura (2200–6500K)", brightness:"Luminosità (1–100%)", balance:"Bilanciamento SX / DX", apply_nl:"Attiva Luce Normale",
+    scr_title:"Sync Schermo Ambilight", monitor:"Monitor", scr_mode:"Intensità",
+    si_bright:"Luminoso", si_mid:"Medio", si_dim:"Soffuso",
+    scr_smooth:"Fluidità Transizione", scr_sat:"Saturazione OKLab", scr_crop:"Ritaglia bande nere",
+    scr_strict:"Split rigoroso 50% SX / 50% DX — zero sovrapposizione", act_screen:"Attiva Sync Schermo",
+    aud_title:"Sync Musica Stereo WASAPI", aud_dev:"Dispositivo Loopback", aud_mode:"Modalità Reattiva",
+    aud_pal:"Palette Colori", aud_punch:"Reattività", aud_xo:"Crossover Bassi", aud_sens:"Sensibilità FFT", act_audio:"Attiva Sync Musica",
+    sc_speed:"Velocità", sc_phase:"Sfasamento SX/DX", sc_bright:"Luminosità Scene", solid_title:"Controllo Manuale Dual-Color",
+    left:"Sinistra", right:"Destra", apply:"Applica",
+    wx_title:"Meteo Live & Radar Precipitazioni (Open-Meteo)", wx_ref:"Aggiorna Ora", wx_find:"Trova Città",
+    st_city:"Località", st_temp:"Temperatura", st_rain:"Radar Pioggia", st_cloud:"Nuvole", st_wind:"Vento",
+    astro_title:"Motore Astronomico Sole & Luna", sim_24h:"Simula 24h in 30s", sim_stop:"Ferma Sim",
+    st_sr:"Alba", st_ss:"Tramonto", st_elev:"Elevazione", st_moon:"Fase Lunare", st_sim:"Ora Simulata",
+    tm_sleep:"Timer Spegnimento Graduale", tm_sleep_sub:"Negli ultimi 5 minuti scala verso 2200K / 1% visivo prima di inviare setState: false.",
+    tm_dur:"Timer Durata Scena", duration:"Durata (min)", then_do:"Al termine esegui", start:"Avvia",
+    sched_title:"Programma Orario Giornaliero (Sveglia & Automazioni)", add_rule:"+ Nuova Regola",
+    pad_title:"Cosa vedi sul soffitto? (Pad 2D)", proj_white:"Proietta Bianco", load_photo:"Carica Foto Stanza",
+    cal_cover:"Superfici Stanza & Foto Reale", enabled:"Attiva", opacity:"Opacità Vetro", refl_comp:"Comp. Riflesso",
+    deep_blue:"Blu Profondo", cw_help:"Bianco 'c'", min_floor:"Min Floor:",
+    wiz_sw:"Test Rapido Colori Riferimento (Parete)", sw_w:"Bianco 6500K", sw_c:"Ciano", sw_b:"Blu Reale", sw_m:"Magenta", exit:"Esci", reset:"Reset Curva",
+    net_ip:"Gestione IP Statici & Telemetria", ip_l:"IP Lampadina Sinistra", ip_r:"IP Lampadina Destra",
+    save_ping:"Salva IP e Pinga", swap_lr:"Inverti SX / DX", ping_now:"Pinga Ora",
+    diag_title:"Test Comunicazione & Flash Spaziale (4 Step)", run_diag:"Esegui Test & Flash SX/DX",
+    disc_title:"Ricerca Automatica Rete (UDP 38899)", scan_net:"Scansiona Rete", adv_net:"Impostazioni Avanzate Anti-Flooding",
+    nl_names:{neutral_4500:"Bianco Puro Neutro",daylight_6000:"Luce Giorno / Focus",warm_2700:"Bianco Caldo",relax_2200:"Luce Morbida Relax",night_2000:"Luce Notturna"},
+    days:["Lun","Mar","Mer","Gio","Ven","Sab","Dom"], del:"Elimina",
+    surf:{cover:"Copertura Soffitto",wall_l:"Parete Sinistra",wall_r:"Parete Destra",furn:"Arredamento"}
+  },
+  en: {
+    cancel:"Cancel", pwr_on:"On", pwr_off:"Off", release:"Release to WiZ", resume:"Resume Control",
+    fm_stereo:"Stereo 100% Isolated", fm_unified:"Unified 1612 lm", fm_pp:"Ping-Pong",
+    prev_cal:"Calibrated", prev_raw:"Raw", max_cap:"Max:",
+    room_hint:"Click the ceiling lamp, walls, or furniture in the 3D room to repaint",
+    t_normal:"Normal Light", t_screen:"Screen Sync", t_audio:"Music Sync", t_scenes:"Scenes (35)",
+    t_weather:"Weather & Sun/Moon", t_timers:"Timers & Rules", t_cal:"Calibration", t_net:"Network Diag",
+    nl_presets:"Everyday Presets", nl_manual:"Color Temperature & Balance",
+    kelvin:"Temperature (2200–6500K)", brightness:"Brightness (1–100%)", balance:"L / R Balance", apply_nl:"Activate Normal Light",
+    scr_title:"Screen Ambilight Sync", monitor:"Monitor", scr_mode:"Intensity",
+    si_bright:"Bright", si_mid:"Mid", si_dim:"Dim",
+    scr_smooth:"Transition Smoothing", scr_sat:"OKLab Saturation", scr_crop:"Auto-crop black bars",
+    scr_strict:"Strict 50% L / 50% R split — zero overlap", act_screen:"Activate Screen Sync",
+    aud_title:"WASAPI Stereo Music Sync", aud_dev:"Loopback Device", aud_mode:"Reactive Mode",
+    aud_pal:"Color Palette", aud_punch:"Punchiness", aud_xo:"Bass Crossover", aud_sens:"FFT Sensitivity", act_audio:"Activate Music Sync",
+    sc_speed:"Speed", sc_phase:"L/R Phase", sc_bright:"Scene Brightness", solid_title:"Manual Dual-Color Control",
+    left:"Left", right:"Right", apply:"Apply",
+    wx_title:"Live Weather & Rain Radar (Open-Meteo)", wx_ref:"Refresh Now", wx_find:"Find City",
+    st_city:"Location", st_temp:"Temperature", st_rain:"Rain Radar", st_cloud:"Clouds", st_wind:"Wind",
+    astro_title:"Astronomical Sun & Moon Engine", sim_24h:"Simulate 24h in 30s", sim_stop:"Stop Sim",
+    st_sr:"Sunrise", st_ss:"Sunset", st_elev:"Elevation", st_moon:"Moon Phase", st_sim:"Sim Time",
+    tm_sleep:"Sleep Fade-Out Timer", tm_sleep_sub:"Dims & warms to 2200K / 1% visual over the final 5 minutes before setState: false.",
+    tm_dur:"Scene Duration Timer", duration:"Duration (min)", then_do:"Then run", start:"Start",
+    sched_title:"Daily Schedule (Wake-Up & Automations)", add_rule:"+ New Rule",
+    pad_title:"What do you see on your ceiling? (2D Pad)", proj_white:"Project White", load_photo:"Load Room Photo",
+    cal_cover:"Room Surfaces & Photo Picker", enabled:"Enabled", opacity:"Glass Opacity", refl_comp:"Reflection Comp",
+    deep_blue:"Deep Blue", cw_help:"Cool White 'c'", min_floor:"Min Floor:",
+    wiz_sw:"Wall-Match Quick Reference Colors", sw_w:"6500K White", sw_c:"Cyan", sw_b:"Royal Blue", sw_m:"Magenta", exit:"Exit", reset:"Reset Curve",
+    net_ip:"Static IP Manager & Telemetry", ip_l:"Left Bulb IP", ip_r:"Right Bulb IP",
+    save_ping:"Save IPs & Ping", swap_lr:"Swap L / R", ping_now:"Ping Now",
+    diag_title:"Communication & Spatial Flash Test (4 Steps)", run_diag:"Run Test & L/R Flash",
+    disc_title:"Local Network Auto-Discovery (UDP 38899)", scan_net:"Scan Network", adv_net:"Advanced Anti-Flooding Settings",
+    nl_names:{neutral_4500:"Pure Neutral White",daylight_6000:"Daylight / Focus",warm_2700:"Warm White",relax_2200:"Soft Relax",night_2000:"Nightlight"},
+    days:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], del:"Delete",
+    surf:{cover:"Ceiling Cover",wall_l:"Left Wall",wall_r:"Right Wall",furn:"Furniture"}
+  }
+};
+
+let BOOT = null, LIVE = null, LANG = "it", CAT = "all", SCR_INT = "bright", RULES = [], POWER = true, RELEASED = false;
+let ACTIVE_SURFACE = "cover", HOVER_SURFACE = null, ROOM_BOXES = {};
+let PARTICLES = Array.from({length: 42}, () => ({ x: Math.random(), y: Math.random(), v: 0.4 + Math.random()*0.9, s: 1 + Math.random()*2.5 }));
+let RING_L = 0, RING_R = 0;
+
+async function api(name, ...args) {
+  if (!window.pywebview || !window.pywebview.api || !window.pywebview.api[name]) return null;
+  return await window.pywebview.api[name](...args);
+}
+function t(k) { return (I18N[LANG] && I18N[LANG][k]) || I18N.it[k] || k; }
+
+function applyLang() {
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (I18N[LANG][k]) el.textContent = I18N[LANG][k];
+  });
+  document.getElementById("roomHint").textContent = t("room_hint");
+  document.getElementById("langBtn").textContent = LANG === "it" ? "IT / EN" : "EN / IT";
+  document.getElementById("lLbl").textContent = LANG === "it" ? "SX" : "L";
+  document.getElementById("rLbl").textContent = LANG === "it" ? "DX" : "R";
+  if (BOOT) { renderNormalPresets(); renderPalettes(); renderActions(); renderScenes(); renderRules(); }
+}
+async function toggleLang() { LANG = await api("set_language", LANG === "it" ? "en" : "it") || (LANG === "it" ? "en" : "it"); applyLang(); }
+function switchTab(id) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + id));
+}
+async function togglePower() { POWER = !POWER; await api("set_power", POWER); const b = document.getElementById("powerBtn"); b.classList.toggle("active", POWER); b.textContent = POWER ? t("pwr_on") : t("pwr_off"); }
+async function toggleRelease() {
+  RELEASED = await api("toggle_release");
+  const b = document.getElementById("releaseBtn");
+  b.className = RELEASED ? "btn btn-resume" : "btn btn-danger";
+  b.textContent = RELEASED ? t("resume") : t("release");
+}
+function setFixture(m) { api("set_fixture_mode", m); document.querySelectorAll("#fixtureGroup .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.fm === m)); }
+function setPrevRaw(r) { api("set_preview_raw", r); document.getElementById("prevCalBtn").classList.toggle("active", !r); document.getElementById("prevRawBtn").classList.toggle("active", r); }
+function pushBounds() {
+  const cap = +document.getElementById("maxCapSlider").value, mf = +document.getElementById("minFloorSlider").value;
+  document.getElementById("maxCapVal").textContent = cap + "%"; document.getElementById("mfVal").textContent = mf + "%";
+  api("set_global_bounds", cap, mf);
+}
+function pushNormal() {
+  const k = +document.getElementById("nlK").value, d = +document.getElementById("nlD").value, b = +document.getElementById("nlB").value;
+  document.getElementById("nlKVal").textContent = k + " K"; document.getElementById("nlDVal").textContent = d + "%"; document.getElementById("nlBVal").textContent = (b>0?"+":"") + b + "%";
+  api("set_normal_light", k, d, b);
+}
+function applyNormalPreset(k, d) { document.getElementById("nlK").value = k; document.getElementById("nlD").value = d; pushNormal(); }
+function setScreenInt(m) { SCR_INT = m; ["bright","mid","dim"].forEach(x => document.getElementById("si-"+x).classList.toggle("active", x === m)); pushScreen(); }
+function pushScreen() {
+  const sm = +document.getElementById("scrSm").value/100, sat = +document.getElementById("scrSat").value/100;
+  document.getElementById("scrSmVal").textContent = Math.round(sm*100) + "%"; document.getElementById("scrSatVal").textContent = sat.toFixed(2) + "×";
+  api("set_screen_options", { monitor_index:+document.getElementById("scrMonitor").value, intensity_mode:SCR_INT, smoothing:sm, saturation_bias:sat, auto_crop:document.getElementById("scrCrop").checked });
+}
+function pushAudio() {
+  const punch = +document.getElementById("audPunch").value/100, xo = +document.getElementById("audXo").value, sens = +document.getElementById("audSens").value/100;
+  document.getElementById("audPunchVal").textContent = Math.round(punch*100)+"%"; document.getElementById("audXoVal").textContent = xo+" Hz"; document.getElementById("audSensVal").textContent = sens.toFixed(2)+"×";
+  api("set_audio_options", { device_name:document.getElementById("audDev").value, mode:document.getElementById("audMode").value, palette:document.getElementById("audPal").value, punchiness:punch, crossover_hz:xo, sensitivity:sens });
+}
+function setCat(c) { CAT = c; document.querySelectorAll("#catPills .pill").forEach(p => p.classList.toggle("active", p.dataset.cat === c)); renderScenes(); }
+function pushSceneOpts() {
+  const sp = +document.getElementById("scSp").value/100, ph = +document.getElementById("scPh").value/100, br = +document.getElementById("scBr").value;
+  document.getElementById("scSpVal").textContent = sp.toFixed(1)+"×"; document.getElementById("scPhVal").textContent = ph.toFixed(1)+"s"; document.getElementById("scBrVal").textContent = br+"%";
+  api("set_scene_options", sp, ph, br);
+}
+function applySolid() { api("set_solid", document.getElementById("solL").value, document.getElementById("solR").value, +document.getElementById("solD").value); }
+function geocodeCity() { api("geocode_city", document.getElementById("wxCity").value); }
+function pushCoords() { api("set_coords", +document.getElementById("latIn").value, +document.getElementById("lonIn").value); }
+function toggleSim() { api("set_astro_sim", !(LIVE && LIVE.astro && LIVE.astro.sim_running), null); }
+function scrubSim(mins) { api("set_astro_sim", false, +mins); }
+function startSleep(m) { api("start_sleep_timer", Math.max(1, m)); }
+function startSceneTimer() { api("start_scene_timer", +document.getElementById("durMin").value, document.getElementById("durAct").value); }
+function saveIps() { api("save_ips", document.getElementById("ipL").value, document.getElementById("ipR").value); }
+async function swapIps() { const r = await api("swap_ips"); if (r) { document.getElementById("ipL").value = r.left_ip; document.getElementById("ipR").value = r.right_ip; } }
+function pushAdvNet() {
+  const fps = +document.getElementById("fpsCap").value, de = +document.getElementById("deSlider").value/10;
+  document.getElementById("fpsCapVal").textContent = fps+" FPS"; document.getElementById("deVal").textContent = de.toFixed(1)+" ΔE";
+  api("set_advanced_net", fps, de);
+}
+
+function pushGlass() {
+  const op = +document.getElementById("opSlider").value/100, refl = +document.getElementById("reflSlider").value/100;
+  document.getElementById("opVal").textContent = Math.round(op*100)+"%"; document.getElementById("reflVal").textContent = Math.round(refl*100)+"%";
+  api("update_glass_profile", {
+    preset: document.getElementById("coverPreset").value, tint_hex: document.getElementById("coverHex").value,
+    enabled: document.getElementById("glassEn").checked, opacity: op,
+    deep_blue_comp: document.getElementById("deepBlueCb").checked, cool_white_helper: document.getElementById("cwCb").checked,
+    wall_left_hex: document.getElementById("wallLHex").value, wall_right_hex: document.getElementById("wallRHex").value,
+    furniture_hex: document.getElementById("furnHex").value, reflection_comp: refl
+  });
+}
+function applyCoverPreset(name) { const p = BOOT.glass_presets[name]; if (p) { document.getElementById("coverHex").value = p.hex.toLowerCase(); document.getElementById("opSlider").value = Math.round(p.opacity*100); } pushGlass(); }
+async function selectProfile(name) { const p = await api("select_glass_profile", name); if (p) loadProfileUI(p); }
+function loadProfileUI(p) {
+  document.getElementById("coverPreset").value = p.preset; document.getElementById("coverHex").value = p.tint_hex.toLowerCase();
+  document.getElementById("glassEn").checked = p.enabled; document.getElementById("opSlider").value = Math.round(p.opacity*100); document.getElementById("opVal").textContent = Math.round(p.opacity*100)+"%";
+  document.getElementById("deepBlueCb").checked = p.deep_blue_comp; document.getElementById("cwCb").checked = p.cool_white_helper;
+  document.getElementById("wallLHex").value = p.wall_left_hex.toLowerCase(); document.getElementById("wallRHex").value = p.wall_right_hex.toLowerCase();
+  document.getElementById("furnHex").value = p.furniture_hex.toLowerCase(); document.getElementById("reflSlider").value = Math.round(p.reflection_comp*100); document.getElementById("reflVal").textContent = Math.round(p.reflection_comp*100)+"%";
+}
+function pushCurve() { api("update_a60_curve", { white_output_mode: document.getElementById("whiteMode").value }); }
+async function resetCurve() {
+  const c = await api("reset_a60_curve");
+  if (c) { positionPuck((c.magenta_green_trim + 1) * 0.5, 0.5); }
+}
+
+/* ── 2D VISUAL CEILING COLOR PAD ── */
+function drawTintPad() {
+  const c = document.getElementById("tintPad2D");
+  if (!c) return;
+  const W = c.clientWidth || 320, H = c.clientHeight || 168;
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  const gx = ctx.createLinearGradient(0, 0, W, 0);
+  gx.addColorStop(0, "#10b981"); gx.addColorStop(0.5, "#f8fafc"); gx.addColorStop(1, "#ec4899");
+  ctx.fillStyle = gx; ctx.fillRect(0, 0, W, H);
+  const gy = ctx.createLinearGradient(0, 0, 0, H);
+  gy.addColorStop(0, "rgba(59,130,246,0.58)"); gy.addColorStop(0.5, "rgba(255,255,255,0)"); gy.addColorStop(1, "rgba(245,158,11,0.62)");
+  ctx.fillStyle = gy; ctx.fillRect(0, 0, W, H);
+  // Center neutral crosshair
+  ctx.strokeStyle = "rgba(15,23,42,0.35)"; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(W/2, 0); ctx.lineTo(W/2, H); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+}
+function positionPuck(nx, ny) {
+  const puck = document.getElementById("padPuck");
+  puck.style.left = (nx * 100) + "%";
+  puck.style.top = (ny * 100) + "%";
+}
+function setupTintPad() {
+  const wrap = document.getElementById("padWrap");
+  let dragging = false;
+  const applyPt = (e) => {
+    const r = wrap.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    positionPuck(nx, ny);
+    // Left = boost green (+trim), Right = more magenta (-trim)
+    const trim = (0.5 - nx) * 2.0 * 0.85;
+    // Top = cooler blue, Bottom = warmer yellow
+    const by = (0.5 - ny) * 0.55;
+    api("update_a60_curve", {
+      magenta_green_trim: +trim.toFixed(3),
+      bright_100: [+(0.88 - by*0.4).toFixed(2), +(1.08 + trim*0.18).toFixed(2), +(0.90 + by*0.55).toFixed(2)]
+    });
+  };
+  wrap.addEventListener("pointerdown", e => { dragging = true; api("set_calibration_swatch", "#ffffff"); applyPt(e); wrap.setPointerCapture(e.pointerId); });
+  wrap.addEventListener("pointermove", e => { if (dragging) applyPt(e); });
+  wrap.addEventListener("pointerup", () => dragging = false);
+}
+
+/* ── PHOTO EYEDROPPER MODAL ── */
+function openPhotoModal() { document.getElementById("photoModal").classList.add("show"); }
+function closePhotoModal() { document.getElementById("photoModal").classList.remove("show"); }
+function loadPhotoFile(file) {
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.getElementById("photoCanvas");
+    const scale = Math.min(620 / img.width, 340 / img.height, 1);
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  };
+  img.src = URL.createObjectURL(file);
+}
+function applySurfaceHex(surface, hex) {
+  const map = { cover:"coverHex", wall_l:"wallLHex", wall_r:"wallRHex", furn:"furnHex" };
+  const el = document.getElementById(map[surface]);
+  if (el) { el.value = hex; pushGlass(); }
+}
+function onPopColor(hex) { applySurfaceHex(ACTIVE_SURFACE, hex); }
+
+/* ── DYNAMIC LISTS ── */
+function renderNormalPresets() {
+  document.getElementById("normalPresets").innerHTML = BOOT.normal_presets.map(p => `
+    <div class="preset-card" onclick="applyNormalPreset(${p.kelvin},${p.brightness})">
+      <div class="preset-head"><span class="swatch-dot" style="background:${p.hex}"></span>${t("nl_names")[p.id] || p.id}</div>
+      <div class="sub">${p.kelvin}K · ${p.brightness}%</div>
+    </div>`).join("");
+}
+function renderPalettes() {
+  const el = document.getElementById("audPal");
+  el.innerHTML = Object.entries(BOOT.audio_palettes).map(([k, v]) => `<option value="${k}">${LANG==="it"?v.label_it:v.label_en}</option>`).join("");
+  el.value = BOOT.config.audio_palette;
+}
+function renderActions() { document.getElementById("durAct").innerHTML = BOOT.actions.map(a => `<option value="${a.id}">${LANG==="it"?a.it:a.en}</option>`).join(""); }
+function renderScenes() {
+  const q = document.getElementById("sceneSearch").value.trim().toLowerCase();
+  const cur = LIVE ? LIVE.active_scene : "", isSc = LIVE && LIVE.mode === "scene";
+  document.getElementById("scenesGrid").innerHTML = BOOT.scenes.filter(s => {
+    const ok = CAT === "all" || (CAT === "env" ? (s.category === "weather" || s.category === "astro") : s.category === CAT);
+    return ok && (!q || `${s.title_it} ${s.desc_it} ${s.title_en} ${s.desc_en}`.toLowerCase().includes(q));
+  }).map(s => `
+    <div class="scene-card ${isSc && cur === s.id ? "active" : ""}" onclick="api('activate_scene','${s.id}')">
+      <div class="scene-bar" style="background:linear-gradient(90deg,${s.grad[0]},${s.grad[1]})"></div>
+      <div class="scene-body">
+        <div class="scene-title"><span>${LANG==="it"?s.title_it:s.title_en}</span><span class="scene-orb" style="background:linear-gradient(135deg,${s.grad[0]},${s.grad[1]})"></span></div>
+        <div class="scene-desc">${LANG==="it"?s.desc_it:s.desc_en}</div>
+      </div>
+    </div>`).join("");
+}
+function renderRules() {
+  const days = t("days");
+  document.getElementById("rulesList").innerHTML = RULES.map((r, i) => `
+    <div class="rule-card">
+      <div class="row">
+        <input type="checkbox" ${r.enabled?"checked":""} onchange="RULES[${i}].enabled=this.checked;saveRules()" />
+        <input type="text" value="${r.name}" style="flex:1;min-width:140px" onchange="RULES[${i}].name=this.value;saveRules()" />
+        <input type="time" value="${r.time_hhmm}" onchange="RULES[${i}].time_hhmm=this.value;saveRules()" />
+        <select onchange="RULES[${i}].action=this.value;saveRules()" style="flex:1;min-width:180px">
+          ${BOOT.schedule_actions.map(a => `<option value="${a.id}" ${r.action===a.id?"selected":""}>${LANG==="it"?a.it:a.en}</option>`).join("")}
+        </select>
+        <button class="btn btn-xs btn-danger" onclick="RULES.splice(${i},1);saveRules();renderRules()">${t("del")}</button>
+      </div>
+      <div class="row">${days.map((d, di) => `<button class="day-pill ${r.days.includes(di)?"on":""}" onclick="toggleDay(${i},${di})">${d}</button>`).join("")}</div>
+    </div>`).join("");
+}
+function toggleDay(ri, di) { const a = RULES[ri].days, i = a.indexOf(di); if (i>=0) a.splice(i,1); else a.push(di); saveRules(); renderRules(); }
+function addRule() { RULES.push({ rule_id: Math.random().toString(16).slice(2,10), name: LANG==="it"?"Nuova Regola":"New Rule", time_hhmm:"20:00", days:[0,1,2,3,4,5,6], action:"relax_2200", fade_minutes:10, enabled:false }); saveRules(); renderRules(); }
+async function saveRules() { RULES = await api("save_schedule_rules", RULES) || RULES; }
+
+/* ── 3D PERSPECTIVE LIVING ROOM DIORAMA (<canvas> 60 FPS) ── */
+function drawRoom() {
+  const c = document.getElementById("roomCanvas");
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const s = LIVE || { mode:"normal", active_scene:"aurora", left_rgb:[255,215,165], right_rgb:[255,215,165], left_dim:90, right_dim:90, power_on:true, shade_hex:"#E0B836", wall_left_hex:"#E6E8EC", wall_right_hex:"#E6E8EC", furniture_hex:"#8C7B6B", beat:false, snare:false, weather:{rain:0,cond_key:"wx_clear"}, astro:{solar_elev:20,lunar_pct:50,sim_hour:null} };
+  const on = s.power_on, li = on ? s.left_dim/100 : 0, ri = on ? s.right_dim/100 : 0;
+  const [lr,lg,lb] = s.left_rgb, [rr,rg,rb] = s.right_rgb;
+  const now = performance.now() * 0.001;
+
+  // Update dynamic ambient background aura behind the glass UI
+  if (on) {
+    document.documentElement.style.setProperty("--aura-l", `rgba(${lr},${lg},${lb},${(0.12 + 0.20*li).toFixed(3)})`);
+    document.documentElement.style.setProperty("--aura-r", `rgba(${rr},${rg},${rb},${(0.12 + 0.20*ri).toFixed(3)})`);
+  }
+
+  // 1-point perspective room box coordinates
+  const bx1 = W * 0.17, bx2 = W * 0.83, by1 = H * 0.20, by2 = H * 0.77;
+  const cx = W * 0.5;
+  ROOM_BOXES = {
+    left_wall: [0, 0, bx1, H],
+    right_wall: [bx2, 0, W - bx2, H],
+    cover: [cx - 88, 0, 176, 62],
+    furniture: [W * 0.31, by2 - 42, W * 0.38, 60]
+  };
+
+  // Sky / Window backdrop on back wall for Sun/Moon/Weather
+  const isAstro = s.mode === "scene" && ["circadian","lunar_cycle","twilight_sky","combined_env"].includes(s.active_scene);
+  const elev = s.astro ? s.astro.solar_elev : 15;
+  const skyGrad = ctx.createLinearGradient(0, by1, 0, by2);
+  if (elev > 12) { skyGrad.addColorStop(0, "#1d3557"); skyGrad.addColorStop(1, "#2a476e"); }
+  else if (elev > -4) { skyGrad.addColorStop(0, "#24244d"); skyGrad.addColorStop(0.65, "#8a3f4a"); skyGrad.addColorStop(1, "#1e2433"); }
+  else { skyGrad.addColorStop(0, "#0b1024"); skyGrad.addColorStop(1, "#192038"); }
+  ctx.fillStyle = "#19202f"; ctx.fillRect(bx1, by1, bx2 - bx1, by2 - by1);
+
+  // Architectural Ceiling & Wooden Floor with perspective lines
+  const ceilG = ctx.createLinearGradient(0, 0, 0, by1);
+  ceilG.addColorStop(0, "#252c3d"); ceilG.addColorStop(1, "#19202d");
+  ctx.fillStyle = ceilG; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(W,0); ctx.lineTo(bx2,by1); ctx.lineTo(bx1,by1); ctx.closePath(); ctx.fill();
+
+  const floorG = ctx.createLinearGradient(0, by2, 0, H);
+  floorG.addColorStop(0, "#211c19"); floorG.addColorStop(1, "#110f0d");
+  ctx.fillStyle = floorG; ctx.beginPath(); ctx.moveTo(bx1,by2); ctx.lineTo(bx2,by2); ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.closePath(); ctx.fill();
+
+  // Floor perspective wood planks
+  ctx.strokeStyle = "rgba(255,255,255,0.06)"; ctx.lineWidth = 1;
+  for (let i = -5; i <= 5; i++) {
+    ctx.beginPath(); ctx.moveTo(cx + i*(bx2-bx1)/10, by2); ctx.lineTo(cx + i*W/6.5, H); ctx.stroke();
+  }
+
+  // Left & Right perspective walls painted dynamically with user's chosen colors
+  ctx.fillStyle = s.wall_left_hex; ctx.globalAlpha = 0.24;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(bx1,by1); ctx.lineTo(bx1,by2); ctx.lineTo(0,H); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = s.wall_right_hex;
+  ctx.beginPath(); ctx.moveTo(W,0); ctx.lineTo(bx2,by1); ctx.lineTo(bx2,by2); ctx.lineTo(W,H); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Back-wall panoramic window / art frame showing Sun/Moon sky arc
+  const wx = cx - 96, wy = by1 + 18, ww = 192, wh = (by2 - by1) * 0.56;
+  ctx.save(); ctx.beginPath(); ctx.rect(wx, wy, ww, wh); ctx.clip();
+  ctx.fillStyle = skyGrad; ctx.fillRect(wx, wy, ww, wh);
+  const orbFrac = Math.max(0.05, Math.min(0.95, 0.5 + (s.astro ? (s.astro.solar_az - 180) / 180 : 0) * 0.42));
+  const orbX = wx + orbFrac * ww, orbY = wy + wh * (elev > 0 ? (0.8 - Math.min(0.65, elev/85)) : 0.35);
+  ctx.beginPath(); ctx.arc(orbX, orbY, isAstro ? 14 : 10, 0, Math.PI*2);
+  ctx.fillStyle = elev > -2 ? "#fde68a" : "#e2e8f0"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 3; ctx.strokeRect(wx, wy, ww, wh);
+  ctx.restore();
+  ctx.strokeStyle = "#475569"; ctx.lineWidth = 3; ctx.strokeRect(wx, wy, ww, wh);
+
+  // Subtle side framed art on back wall
+  ctx.strokeStyle = "rgba(255,255,255,0.2)"; ctx.lineWidth = 1.5;
+  ctx.strokeRect(bx1 + 26, by1 + 26, 46, 52);
+  ctx.strokeRect(bx2 - 72, by1 + 26, 46, 52);
+
+  // Minimalist sofa silhouette tinted with Furniture color
+  ctx.fillStyle = s.furniture_hex;
+  ctx.globalAlpha = 0.72;
+  ctx.beginPath(); ctx.roundRect(cx - 110, by2 - 36, 220, 34, 8); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(cx - 110, by2 - 14, 220, 14);
+  // Small coffee table
+  ctx.fillStyle = s.furniture_hex; ctx.globalAlpha = 0.85;
+  ctx.beginPath(); ctx.roundRect(cx - 64, by2 + 12, 128, 12, 4); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Volumetric isolated Left & Right Light Beams + Floor Reflections
+  const drawBeam = (isL, r, g, b, inten) => {
+    if (inten <= 0.01) return;
+    ctx.save();
+    ctx.beginPath();
+    if (isL) ctx.rect(0, 0, cx - 10, H); else ctx.rect(cx + 10, 0, W - cx - 10, H);
+    ctx.clip();
+    const bx = isL ? cx - 44 : cx + 44;
+    const rad = ctx.createRadialGradient(bx + (isL?-W*0.16:W*0.16), H*0.42, 12, bx, H*0.52, W*0.46);
+    rad.addColorStop(0, `rgba(${r},${g},${b},${0.46*inten})`);
+    rad.addColorStop(0.55, `rgba(${r},${g},${b},${0.16*inten})`);
+    rad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = rad; ctx.fillRect(0, 0, W, H);
+    // Specular floor glow pool
+    const fg = ctx.createRadialGradient(isL ? cx - W*0.18 : cx + W*0.18, by2 + 24, 6, isL ? cx - W*0.18 : cx + W*0.18, by2 + 24, W*0.26);
+    fg.addColorStop(0, `rgba(${r},${g},${b},${0.36*inten})`); fg.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = fg; ctx.fillRect(0, by2, W, H - by2);
+    ctx.restore();
+  };
+  drawBeam(true, lr, lg, lb, li);
+  drawBeam(false, rr, rg, rb, ri);
+
+  // Scene-Reactive Particles & Atmospheric Effects
+  if (s.mode === "audio") {
+    if (s.beat) RING_L = 1; else RING_L *= 0.88;
+    if (s.snare) RING_R = 1; else RING_R *= 0.86;
+    [[cx-120, by2+10, lr,lg,lb, RING_L], [cx+120, by2+10, rr,rg,rb, RING_R]].forEach(([rx,ry,r,g,b,k]) => {
+      if (k > 0.08) {
+        ctx.beginPath(); ctx.ellipse(rx, ry, 24 + (1-k)*95, 8 + (1-k)*24, 0, 0, Math.PI*2);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${k*0.8})`; ctx.lineWidth = 2.2; ctx.stroke();
+      }
+    });
+  } else if (s.mode === "scene" && ["thunderstorm","live_radar","live_weather"].includes(s.active_scene) && ((s.weather && s.weather.rain > 0.05) || s.active_scene === "thunderstorm" || s.active_scene === "live_radar")) {
+    ctx.strokeStyle = "rgba(186,230,253,0.45)"; ctx.lineWidth = 1.2;
+    PARTICLES.forEach(p => {
+      p.y = (p.y + 0.032 * p.v) % 1; p.x = (p.x + 0.008 * p.v) % 1;
+      const px = p.x * W, py = p.y * H;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 5, py + 14); ctx.stroke();
+    });
+    if (li > 0.88 || ri > 0.88) {
+      const sideX = li > ri ? cx - W*0.18 : cx + W*0.18;
+      ctx.strokeStyle = "rgba(240,249,255,0.92)"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(sideX, 0); ctx.lineTo(sideX-14, H*0.24); ctx.lineTo(sideX+10, H*0.42); ctx.lineTo(sideX-8, H*0.66); ctx.stroke();
+    }
+  } else if (s.mode === "scene" && ["campfire","solar_flare","antique_candle"].includes(s.active_scene)) {
+    PARTICLES.slice(0,22).forEach(p => {
+      p.y = (p.y - 0.008 * p.v + 1) % 1;
+      ctx.fillStyle = `rgba(251,146,60,${0.55 * p.y})`;
+      ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s, 0, Math.PI*2); ctx.fill();
+    });
+  } else if (s.mode === "scene" && ["aurora","deep_nebula","oklab_rainbow"].includes(s.active_scene)) {
+    ctx.strokeStyle = `rgba(${lr},${lg},${lb},0.28)`; ctx.lineWidth = 18;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 28) ctx.lineTo(x, H*0.28 + Math.sin(x*0.012 + now*1.6)*18);
+    ctx.stroke();
+  } else if (s.mode === "scene" && ["cyberpunk","synthwave_outrun","matrix_rain"].includes(s.active_scene)) {
+    ctx.strokeStyle = `rgba(${rr},${rg},${rb},0.24)`; ctx.lineWidth = 1;
+    for (let y = by2; y < H; y += 11) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  }
+
+  // Perspective corner lines
+  ctx.strokeStyle = "rgba(148,163,184,0.22)"; ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(0,0); ctx.lineTo(bx1,by1); ctx.moveTo(W,0); ctx.lineTo(bx2,by1);
+  ctx.moveTo(0,H); ctx.lineTo(bx1,by2); ctx.moveTo(W,H); ctx.lineTo(bx2,by2);
+  ctx.strokeRect(bx1,by1,bx2-bx1,by2-by1);
+  ctx.stroke();
+
+  // Round Frosted Ceiling Plafoniera mounted overhead
+  ctx.fillStyle = "#475569"; ctx.fillRect(cx - 78, 2, 156, 8);
+  const drawBulb = (bx, r, g, b, inten) => {
+    ctx.beginPath(); ctx.arc(bx, 30, 15, 0, Math.PI*2);
+    ctx.fillStyle = on ? `rgba(${Math.min(255,r*0.5+128)},${Math.min(255,g*0.5+128)},${Math.min(255,b*0.5+128)},${0.55+0.45*inten})` : "#334155";
+    ctx.fill();
+  };
+  drawBulb(cx - 42, lr, lg, lb, li);
+  drawBulb(cx + 42, rr, rg, rb, ri);
+  ctx.beginPath(); ctx.moveTo(cx - 84, 8); ctx.bezierCurveTo(cx - 84, 62, cx + 84, 62, cx + 84, 8);
+  ctx.fillStyle = s.shade_hex + "44"; ctx.fill();
+  ctx.strokeStyle = "rgba(248,250,252,0.52)"; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = "#161c29"; ctx.fillRect(cx - 9, 5, 18, 46);
+  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 1; ctx.strokeRect(cx - 9, 5, 18, 46);
+
+  // Subtle hover outline for Click-to-Paint surface calibration
+  if (HOVER_SURFACE && ROOM_BOXES[HOVER_SURFACE]) {
+    const [rx,ry,rw,rh] = ROOM_BOXES[HOVER_SURFACE];
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2; ctx.setLineDash([5,4]);
+    ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4); ctx.setLineDash([]);
+  }
+}
+
+function drawSpectrum() {
+  const c = document.getElementById("specCanvas");
+  if (!c || c.offsetParent === null) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)) { c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#101521"; ctx.fillRect(0, 0, W, H);
+  if (!LIVE) return;
+  const mid = W/2, bw = (mid - 16) / 32;
+  const gl = ctx.createLinearGradient(0, H, 0, 6); gl.addColorStop(0, "#2563eb"); gl.addColorStop(1, "#38bdf8");
+  const gr = ctx.createLinearGradient(0, H, 0, 6); gr.addColorStop(0, "#7c3aed"); gr.addColorStop(1, "#f472b6");
+  for (let i = 0; i < 32; i++) {
+    const hl = Math.max(3, (LIVE.left_bands[i]||0)*(H-18));
+    const hr = Math.max(3, (LIVE.right_bands[i]||0)*(H-18));
+    ctx.fillStyle = gl; ctx.fillRect(mid - 4 - (i+1)*bw, H - hl - 6, Math.max(2, bw-2), hl);
+    ctx.fillStyle = gr; ctx.fillRect(mid + 4 + i*bw, H - hr - 6, Math.max(2, bw-2), hr);
+  }
+  if (LIVE.beat) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2.5; ctx.strokeRect(1,1,W-2,H-2); }
+}
+
+/* ── TOOLTIP ENGINE ── */
+function setupTooltips() {
+  const tip = document.getElementById("gTooltip");
+  let timer = null;
+  document.addEventListener("pointerover", e => {
+    const el = e.target.closest("[data-tip-it],[data-tip-en]");
+    if (!el) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const msg = el.getAttribute(LANG === "it" ? "data-tip-it" : "data-tip-en") || el.getAttribute("data-tip-it");
+      if (!msg) return;
+      tip.textContent = msg; tip.classList.add("show");
+      const r = el.getBoundingClientRect();
+      tip.style.left = Math.max(10, Math.min(window.innerWidth - 300, r.left + r.width/2 - 140)) + "px";
+      tip.style.top = (r.top > 90 ? r.top - tip.offsetHeight - 8 : r.bottom + 8) + "px";
+    }, 130);
+  });
+  document.addEventListener("pointerout", e => {
+    if (e.target.closest("[data-tip-it],[data-tip-en]")) { clearTimeout(timer); tip.classList.remove("show"); }
+  });
+}
+
+/* ── CLICK-TO-PAINT CANVAS EVENTS ── */
+function setupRoomClick() {
+  const c = document.getElementById("roomCanvas");
+  const hitTest = (e) => {
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    for (const [k, [rx,ry,rw,rh]] of Object.entries(ROOM_BOXES)) {
+      if (x >= rx && x <= rx+rw && y >= ry && y <= ry+rh) return k;
+    }
+    return null;
+  };
+  c.addEventListener("mousemove", e => { HOVER_SURFACE = hitTest(e); c.style.cursor = HOVER_SURFACE ? "pointer" : "default"; });
+  c.addEventListener("mouseleave", () => HOVER_SURFACE = null);
+  c.addEventListener("click", e => {
+    const hit = hitTest(e);
+    if (!hit) return;
+    ACTIVE_SURFACE = hit;
+    const pop = document.getElementById("surfacePopover");
+    document.getElementById("popTitle").textContent = t("surf")[hit] || hit;
+    const map = { cover:"coverHex", wall_l:"wallLHex", wall_r:"wallRHex", furn:"furnHex" };
+    document.getElementById("popColor").value = document.getElementById(map[hit]).value;
+    pop.style.left = Math.min(window.innerWidth - 220, e.clientX + 10) + "px";
+    pop.style.top = Math.min(window.innerHeight - 80, e.clientY + 10) + "px";
+    pop.classList.add("show");
+  });
+}
+
+/* ── PHOTO CANVAS EYEDROPPER ── */
+function setupPhotoPicker() {
+  const c = document.getElementById("photoCanvas");
+  c.addEventListener("click", e => {
+    const r = c.getBoundingClientRect();
+    const x = Math.round((e.clientX - r.left) * (c.width / r.width));
+    const y = Math.round((e.clientY - r.top) * (c.height / r.height));
+    const [pr, pg, pb] = c.getContext("2d").getImageData(x, y, 1, 1).data;
+    const hex = "#" + [pr,pg,pb].map(v => v.toString(16).padStart(2,"0")).join("");
+    document.getElementById("photoSampleDot").style.background = hex;
+    document.getElementById("photoSampleHex").textContent = hex.toUpperCase();
+    applySurfaceHex(document.getElementById("photoTarget").value, hex);
+  });
+}
+
+/* ── POLL LOOP ── */
+async function pollLive() {
+  try {
+    LIVE = await api("get_live_state");
+    if (!LIVE) return;
+    POWER = LIVE.power_on; RELEASED = LIVE.released;
+    const lp = LIVE.telem.left, rp = LIVE.telem.right;
+    document.getElementById("leftDot").className = "dot " + (RELEASED ? "" : lp.online ? "on" : "off");
+    document.getElementById("rightDot").className = "dot " + (RELEASED ? "" : rp.online ? "on" : "off");
+    document.getElementById("leftPillTxt").textContent = (LANG==="it"?"SX":"L") + " · " + (RELEASED?"WiZ":lp.online?"Online":"Offline");
+    document.getElementById("rightPillTxt").textContent = (LANG==="it"?"DX":"R") + " · " + (RELEASED?"WiZ":rp.online?"Online":"Offline");
+    document.getElementById("lSwatch").style.background = `rgb(${LIVE.left_rgb.join(",")})`;
+    document.getElementById("rSwatch").style.background = `rgb(${LIVE.right_rgb.join(",")})`;
+    document.getElementById("lFill").style.width = (POWER?LIVE.left_dim:0)+"%"; document.getElementById("rFill").style.width = (POWER?LIVE.right_dim:0)+"%";
+    document.getElementById("lFill").style.background = `rgb(${LIVE.left_rgb.join(",")})`; document.getElementById("rFill").style.background = `rgb(${LIVE.right_rgb.join(",")})`;
+    document.getElementById("lPct").textContent = POWER ? LIVE.left_dim+"%" : "OFF"; document.getElementById("rPct").textContent = POWER ? LIVE.right_dim+"%" : "OFF";
+    ["normal","screen","audio","scene","calibrate"].forEach(m => { const d = document.getElementById("td-"+m); if (d) d.classList.toggle("live", LIVE.mode === m); });
+
+    const tp = document.getElementById("timerPill");
+    if (LIVE.timer) { tp.classList.add("show"); document.getElementById("timerPillTxt").textContent = `${LIVE.timer.text} → ${LANG==="it"?LIVE.timer.target_it:LIVE.timer.target_en}`; }
+    else tp.classList.remove("show");
+
+    document.getElementById("scrPerf").textContent = `${LIVE.screen_backend} · ${LIVE.screen_ms} ms`;
+    document.getElementById("audStatus").textContent = LIVE.audio_err || `${LIVE.audio_dev} · AGC ${LIVE.agc_gain}×`;
+    const w = LIVE.weather;
+    document.getElementById("wxCityV").textContent = w.city || "—"; document.getElementById("wxTempV").textContent = w.temp !== null ? `${w.temp.toFixed(1)}°C` : "—";
+    document.getElementById("wxRainV").textContent = `${w.rain.toFixed(1)} mm/h`; document.getElementById("wxCloudV").textContent = `${w.cloud}%`; document.getElementById("wxWindV").textContent = `${w.wind.toFixed(0)} km/h`;
+    const a = LIVE.astro;
+    document.getElementById("asSr").textContent = a.sunrise; document.getElementById("asSs").textContent = a.sunset;
+    document.getElementById("asEl").textContent = `${a.solar_elev>0?"+":""}${a.solar_elev.toFixed(1)}°`; document.getElementById("asMoon").textContent = `${Math.round(a.lunar_pct)}%`;
+    document.getElementById("asSim").textContent = a.sim_hour !== null ? `${String(Math.floor(a.sim_hour)).padStart(2,"0")}:${String(Math.floor((a.sim_hour%1)*60)).padStart(2,"0")}` : "Live";
+    document.getElementById("simBtn").textContent = a.sim_running ? t("sim_stop") : t("sim_24h");
+    document.getElementById("telemL").textContent = lp.online ? `ONLINE · ${lp.latency_ms}ms · ${lp.rssi}dBm · ${lp.module_name} · FW ${lp.fw_version}` : "OFFLINE";
+    document.getElementById("telemR").textContent = rp.online ? `ONLINE · ${rp.latency_ms}ms · ${rp.rssi}dBm · ${rp.module_name} · FW ${rp.fw_version}` : "OFFLINE";
+    document.getElementById("diagProg").style.width = LIVE.diag.progress + "%";
+    document.getElementById("diagLogs").textContent = LIVE.diag.logs.join("\n");
+    document.getElementById("scanStatus").textContent = LIVE.diag.scan_status;
+    document.getElementById("statsLbl").textContent = `TX ${LIVE.stats.sent} | Skip ${LIVE.stats.skipped} | RX ${LIVE.stats.recv} | ${LIVE.stats.interval_ms}ms${LIVE.stats.throttled?" (THROTTLED)":""}`;
+    if (LIVE.diag.discovered.length) {
+      document.getElementById("discBody").innerHTML = LIVE.diag.discovered.map(b => `<tr><td>${b.ip}</td><td>${b.mac}</td><td>${b.module_name}</td><td>${b.fw_version}</td><td>${b.rssi??"—"}</td><td>${b.state}</td><td><button class="btn btn-xs" onclick="api('save_ips','${b.ip}',LIVE.right_ip);document.getElementById('ipL').value='${b.ip}'">SX</button> <button class="btn btn-xs" onclick="api('save_ips',LIVE.left_ip,'${b.ip}');document.getElementById('ipR').value='${b.ip}'">DX</button></td></tr>`).join("");
+    }
+  } catch (e) {}
+  drawRoom(); drawSpectrum();
+}
+
+async function init() {
+  BOOT = await api("get_bootstrap");
+  if (!BOOT) { setTimeout(init, 150); return; }
+  LANG = BOOT.config.language || "it"; RULES = BOOT.rules || [];
+  document.getElementById("ipL").value = BOOT.config.left_ip; document.getElementById("ipR").value = BOOT.config.right_ip;
+  document.getElementById("specBadge").textContent = BOOT.spec_badge;
+  document.getElementById("maxCapSlider").value = BOOT.config.max_brightness_cap; document.getElementById("maxCapVal").textContent = BOOT.config.max_brightness_cap + "%";
+  document.getElementById("minFloorSlider").value = BOOT.config.min_visibility_floor; document.getElementById("mfVal").textContent = BOOT.config.min_visibility_floor + "%";
+  document.getElementById("nlK").value = BOOT.config.normal_kelvin; document.getElementById("nlD").value = BOOT.config.normal_brightness; document.getElementById("nlB").value = BOOT.config.normal_balance;
+  document.getElementById("nlKVal").textContent = BOOT.config.normal_kelvin + " K"; document.getElementById("nlDVal").textContent = BOOT.config.normal_brightness + "%";
+  document.getElementById("wxCity").value = BOOT.config.weather_city; document.getElementById("latIn").value = BOOT.config.circadian_lat; document.getElementById("lonIn").value = BOOT.config.circadian_lon;
+  document.getElementById("scrMonitor").innerHTML = BOOT.monitors.map(m => `<option value="${m.index}">${m.label}</option>`).join("");
+  document.getElementById("audDev").innerHTML = BOOT.audio_devices.map(d => `<option value="${d}">${d}</option>`).join("");
+  document.getElementById("audMode").value = BOOT.config.audio_mode;
+  document.getElementById("profSelect").innerHTML = Object.keys(BOOT.config.profiles).map(n => `<option value="${n}" ${n===BOOT.config.active_profile?"selected":""}>${n}</option>`).join("");
+  document.getElementById("whiteMode").value = BOOT.curve.white_output_mode;
+  loadProfileUI(BOOT.profile);
+  drawTintPad();
+  positionPuck(0.5 - (BOOT.curve.magenta_green_trim || 0) * 0.5, 0.5);
+  setupTintPad(); setupRoomClick(); setupPhotoPicker(); setupTooltips();
+  applyLang();
+  setInterval(pollLive, 50);
+}
+window.addEventListener("pywebviewready", init);
+</script>
+</body>
+</html>

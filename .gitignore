@@ -1,0 +1,25 @@
+# Local user configuration & hardware curve (auto-created on first run)
+config.json
+wiz_a60_curve.json
+*.log
+.env
+
+# Python / uv / build artifacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.spec
+
+# Frontend / Tauri v2 build artifacts
+ui/node_modules/
+ui/dist/
+src-tauri/target/
+ui/src-tauri/target/
+
+# OS metadata
+.DS_Store
+Thumbs.db

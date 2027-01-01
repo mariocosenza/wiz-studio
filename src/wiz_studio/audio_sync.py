@@ -1,0 +1,823 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2027 WiZ Studio Contributors
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; version 2 of the License only.
+
+"""Zero-config WASAPI loopback audio DSP engine with AGC, spectral flux beat detection, and bold palettes."""
+
+from __future__ import annotations
+
+import math
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.fft import rfft, rfftfreq
+
+from .color_engine import lerp_rgb_oklab, oklch_to_srgb255
+from .scenes import BulbFrame, apply_fixture_mode
+
+if sys.platform == "win32":
+    try:
+        import pyaudiowpatch as pyaudio  # type: ignore[import-untyped]
+    except Exception:
+        pyaudio = None
+else:
+    pyaudio = None
+
+try:
+    import sounddevice as sd
+except Exception:
+    sd = None
+
+
+# High-contrast vivid music palettes (ID -> list of vibrant RGB stops)
+MUSIC_PALETTES: dict[str, list[tuple[int, int, int]]] = {
+    "neon_club": [
+        (0, 238, 255),  # Electric Cyan
+        (255, 0, 170),  # Hot Magenta
+        (132, 0, 255),  # Ultraviolet
+        (255, 210, 0),  # Laser Gold
+    ],
+    "bass_inferno": [
+        (255, 16, 16),  # Crimson
+        (255, 108, 0),  # Molten Orange
+        (255, 224, 24),  # Amber Flash
+        (190, 0, 82),  # Deep Ember
+    ],
+    "cyberpunk_stereo": [
+        (255, 0, 196),  # Neon Pink
+        (0, 250, 255),  # Ice Cyan
+        (98, 28, 255),  # Indigo Pulse
+        (0, 255, 168),  # Matrix Mint
+    ],
+    "deep_house": [
+        (0, 108, 255),  # Cobalt
+        (158, 42, 255),  # Velvet Violet
+        (255, 48, 128),  # Sunset Rose
+        (0, 220, 200),  # Lagoon Teal
+    ],
+    "rainbow_reactive": [
+        (255, 24, 68),
+        (255, 168, 0),
+        (0, 240, 120),
+        (0, 180, 255),
+        (184, 32, 255),
+    ],
+}
+
+MUSIC_PALETTE_LABELS: dict[str, dict[str, str]] = {
+    "it": {
+        "neon_club": "Neon Club",
+        "bass_inferno": "Bass Inferno",
+        "cyberpunk_stereo": "Cyberpunk Stereo",
+        "deep_house": "Deep House",
+        "rainbow_reactive": "Arcobaleno Reattivo",
+    },
+    "en": {
+        "neon_club": "Neon Club",
+        "bass_inferno": "Bass Inferno",
+        "cyberpunk_stereo": "Cyberpunk Stereo",
+        "deep_house": "Deep House",
+        "rainbow_reactive": "Reactive Rainbow",
+    },
+}
+
+
+@dataclass
+class AudioSnapshot:
+    frame: BulbFrame
+    left_bands: np.ndarray  # shape (32,) in 0..1
+    right_bands: np.ndarray  # shape (32,) in 0..1
+    beat_active: bool
+    snare_active: bool
+    rms_left: float
+    rms_right: float
+    device_name: str
+    agc_gain: float = 1.0
+    bpm: float = 120.0
+    bpm_confidence: float = 0.0
+    beat_phase: float = 0.0
+    bar_beat: int = 1
+    song_state: str = "groove"  # breakdown | buildup | drop | rhythm_shift | groove
+    drop_impact: bool = False
+
+
+def list_audio_devices() -> list[str]:
+    """List available WASAPI loopback or input devices."""
+    devices: list[str] = ["Auto (Default System Loopback)"]
+    if pyaudio is not None:
+        try:
+            pa = pyaudio.PyAudio()
+            try:
+                for i in range(pa.get_device_count()):
+                    info = pa.get_device_info_by_index(i)
+                    if info.get("isLoopbackDevice", False):
+                        name = str(info.get("name", f"Loopback {i}"))
+                        if name not in devices:
+                            devices.append(name)
+            finally:
+                pa.terminate()
+        except Exception:
+            pass
+    elif sd is not None:
+        try:
+            for d in sd.query_devices():
+                if d.get("max_input_channels", 0) > 0:
+                    name = str(d.get("name", ""))
+                    if name and name not in devices:
+                        devices.append(name)
+        except Exception:
+            pass
+    return devices
+
+
+class AudioSyncEngine:
+    """Real-time stereo FFT analyzer with rolling 3s AGC and spectral-flux beat detection."""
+
+    NUM_BANDS = 32
+    FFT_SIZE = 2048
+    AGC_WINDOW_S = 3.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running = False
+        self._thread: threading.Thread | None = None
+        self._device_name = "Stopped"
+        self._sample_rate = 48000
+        self._ring_l = np.zeros(self.FFT_SIZE, dtype=np.float32)
+        self._ring_r = np.zeros(self.FFT_SIZE, dtype=np.float32)
+        self._window = np.hanning(self.FFT_SIZE).astype(np.float32)
+        self._band_edges = np.geomspace(28.0, 16000.0, self.NUM_BANDS + 1)
+
+        # Rolling 3-second AGC peak/RMS tracker
+        self._rms_window: deque[tuple[float, float]] = deque()
+        self._peak_window: deque[tuple[float, float]] = deque()
+        self._agc_gain = 4.0
+
+        # Spectral flux beat & snare/drop detectors
+        self._prev_mag_bass: np.ndarray | None = None
+        self._prev_mag_snare: np.ndarray | None = None
+        self._bass_flux_hist: deque[float] = deque(maxlen=40)
+        self._snare_flux_hist: deque[float] = deque(maxlen=40)
+        self._last_beat_t = 0.0
+        self._last_snare_t = 0.0
+        self._beat_hold = 0.0
+        self._snare_hold = 0.0
+
+        # Dynamic bold color state
+        self._palette_idx_l = 0
+        self._palette_idx_r = 1
+        self._swap_flip = False
+        self._flow_hue = 200.0
+        self._flow_hue_r = 320.0
+        self._cur_l_rgb: tuple[int, int, int] = (0, 238, 255)
+        self._cur_r_rgb: tuple[int, int, int] = (255, 0, 170)
+        self._target_l_rgb: tuple[int, int, int] = (0, 238, 255)
+        self._target_r_rgb: tuple[int, int, int] = (255, 0, 170)
+
+        self._smooth_l_bands = np.zeros(self.NUM_BANDS, dtype=np.float32)
+        self._smooth_r_bands = np.zeros(self.NUM_BANDS, dtype=np.float32)
+        self._prev_l_dim = 15.0
+        self._prev_r_dim = 15.0
+        self.error_message = ""
+
+        # Real-Time Autocorrelation + Comb-Filter BPM Detector (8s onset envelope @ 100 Hz)
+        self._onset_env: deque[tuple[float, float]] = deque(maxlen=1200)
+        self._bpm: float = 120.0
+        self._bpm_confidence: float = 0.0
+        self._last_bpm_est_t: float = 0.0
+        self._fast_relock_until: float = 0.0
+        self._tap_times: deque[float] = deque(maxlen=6)
+
+        # Predictive Beat Clock & 4/4 Bar Counter (latency-compensated look-ahead firing)
+        self._last_analyze_t: float = 0.0
+        self._beat_phase: float = 0.0
+        self._bar_beat: int = 1
+        self._last_pred_beat_t: float = 0.0
+
+        # Song Section & Rhythm-Change State Machine
+        self._bass_hist_t: deque[tuple[float, float]] = deque(maxlen=600)
+        self._high_hist_t: deque[tuple[float, float]] = deque(maxlen=600)
+        self._onset_times: deque[float] = deque(maxlen=120)
+        self._prev_density: float = 0.0
+        self._song_state: str = "groove"  # breakdown | buildup | drop | rhythm_shift | groove
+        self._drop_until: float = 0.0
+        self._shift_until: float = 0.0
+        self._last_drop_t: float = 0.0
+
+    def tap_tempo(self, now: float | None = None) -> float:
+        """Record a manual Tap-Tempo beat and lock BPM cleanly within 65..185 BPM."""
+        t = time.monotonic() if now is None else now
+        if self._tap_times and (t - self._tap_times[-1]) > 2.5:
+            self._tap_times.clear()
+        self._tap_times.append(t)
+        if len(self._tap_times) >= 2:
+            diffs = [
+                self._tap_times[i] - self._tap_times[i - 1]
+                for i in range(1, len(self._tap_times))
+                if 0.28 <= (self._tap_times[i] - self._tap_times[i - 1]) <= 1.2
+            ]
+            if diffs:
+                bpm = max(65.0, min(185.0, 60.0 / (sum(diffs) / len(diffs))))
+                self._bpm = round(bpm, 1)
+                self._bpm_confidence = 0.96
+                self._beat_phase = 0.0
+                self._bar_beat = 1
+        return self._bpm
+
+    def scale_bpm(self, factor: float) -> float:
+        """Apply octave multiplier (0.5x or 2.0x) clamped cleanly to 65..185 BPM."""
+        nxt = max(65.0, min(185.0, self._bpm * float(factor)))
+        self._bpm = round(nxt, 1)
+        self._bpm_confidence = max(self._bpm_confidence, 0.75)
+        return self._bpm
+
+    def _estimate_bpm_autocorr(self, now: float) -> tuple[float, float]:
+        """Autocorrelation + harmonic comb-filter BPM estimation over 8s @ 100 Hz."""
+        cutoff = now - 8.0
+        while self._onset_env and self._onset_env[0][0] < cutoff:
+            self._onset_env.popleft()
+        if len(self._onset_env) < 28:
+            return self._bpm, self._bpm_confidence
+
+        ts = np.array([p[0] for p in self._onset_env], dtype=np.float64)
+        vs = np.array([p[1] for p in self._onset_env], dtype=np.float64)
+        span = float(ts[-1] - ts[0])
+        if span < 2.2:
+            return self._bpm, self._bpm_confidence
+
+        # Resample onset strength envelope onto uniform 100 Hz (10ms) grid
+        n_grid = min(800, max(200, int(round(span * 100.0))))
+        grid_t = np.linspace(ts[0], ts[-1], n_grid)
+        env = np.interp(grid_t, ts, vs)
+        env = env - float(np.mean(env))
+        energy = float(np.dot(env, env))
+        if energy < 1e-6:
+            return self._bpm, self._bpm_confidence
+
+        acf = np.correlate(env, env, mode="full")[n_grid - 1 :] / energy
+        best_bpm = self._bpm
+        best_score = -1.0
+        cur_score = 0.0
+
+        for bpm_i in range(65, 186):
+            lag = int(round(6000.0 / bpm_i))
+            if lag <= 0 or lag >= n_grid - 2:
+                continue
+            s = float(acf[lag])
+            if 2 * lag < n_grid - 1:
+                s = 0.65 * s + 0.25 * float(acf[2 * lag])
+            else:
+                s = 0.80 * s
+            if lag // 2 >= 2:
+                s += 0.10 * float(acf[lag // 2])
+            # Gentle perceptual prior centered near 122 BPM to discourage half/double jumps
+            prior = math.exp(-0.5 * ((bpm_i - 122.0) / 48.0) ** 2)
+            score = s * (0.72 + 0.28 * prior)
+            if abs(bpm_i - self._bpm) <= 2:
+                cur_score = max(cur_score, score)
+            if score > best_score:
+                best_score = score
+                best_bpm = float(bpm_i)
+
+        conf = max(0.0, min(1.0, best_score * 1.45))
+        if conf < 0.12:
+            # Hold last locked BPM gracefully during quiet breakdowns
+            return self._bpm, round(max(0.0, self._bpm_confidence * 0.96), 2)
+
+        # Octave-error stabilizer: avoid hopping between 65/130 unless strongly justified
+        ratio = best_bpm / max(1.0, self._bpm)
+        is_octave = abs(ratio - 2.0) < 0.09 or abs(ratio - 0.5) < 0.05
+        if is_octave and self._bpm_confidence > 0.35 and best_score < max(cur_score, 0.2) * 1.45:
+            return self._bpm, round(self._bpm_confidence, 2)
+
+        # Rhythm change check (> 8% BPM shift) -> trigger fast re-lock window
+        if self._bpm_confidence > 0.30 and abs(best_bpm - self._bpm) / max(1.0, self._bpm) > 0.08 and not is_octave:
+            self._fast_relock_until = now + 1.2
+            self._shift_until = now + 2.0
+
+        alpha = 0.55 if now < self._fast_relock_until else (0.18 + 0.22 * conf)
+        new_bpm = self._bpm * (1.0 - alpha) + best_bpm * alpha
+        new_conf = self._bpm_confidence * 0.65 + conf * 0.35
+        return round(max(65.0, min(185.0, new_bpm)), 1), round(max(0.0, min(1.0, new_conf)), 2)
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    @property
+    def device_name(self) -> str:
+        return self._device_name
+
+    def start(self, preferred_device: str = "") -> None:
+        if self._running:
+            return
+        self.error_message = ""
+        self._running = True
+        self._thread = threading.Thread(target=self._capture_loop, args=(preferred_device,), daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._running = False
+        if self._thread is not None:
+            self._thread.join(timeout=1.2)
+            self._thread = None
+        self._smooth_l_bands.fill(0.0)
+        self._smooth_r_bands.fill(0.0)
+
+    def _push_stereo(self, left: np.ndarray, right: np.ndarray) -> None:
+        n = min(len(left), self.FFT_SIZE)
+        if n <= 0:
+            return
+        with self._lock:
+            self._ring_l = np.roll(self._ring_l, -n)
+            self._ring_r = np.roll(self._ring_r, -n)
+            self._ring_l[-n:] = left[-n:]
+            self._ring_r[-n:] = right[-n:]
+
+    def _capture_loop(self, preferred_device: str) -> None:
+        if pyaudio is not None and self._run_pyaudiowpatch(preferred_device):
+            return
+        if sd is not None and self._run_sounddevice(preferred_device):
+            return
+        self.error_message = "No audio loopback device available."
+        self._device_name = "Unavailable"
+        self._running = False
+
+    def _run_pyaudiowpatch(self, preferred_device: str) -> bool:
+        pa = None
+        stream = None
+        try:
+            pa = pyaudio.PyAudio()
+            target_info = None
+            want = preferred_device.strip()
+            if want and not want.startswith("Auto"):
+                for i in range(pa.get_device_count()):
+                    info = pa.get_device_info_by_index(i)
+                    if info.get("isLoopbackDevice", False) and info.get("name") == want:
+                        target_info = info
+                        break
+
+            if target_info is None:
+                wasapi_info = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+                default_speakers = pa.get_device_info_by_index(wasapi_info["defaultOutputDevice"])
+                if not default_speakers.get("isLoopbackDevice", False):
+                    for loopback in pa.get_loopback_device_info_generator():
+                        if default_speakers["name"] in loopback["name"]:
+                            target_info = loopback
+                            break
+                else:
+                    target_info = default_speakers
+                if target_info is None:
+                    for loopback in pa.get_loopback_device_info_generator():
+                        target_info = loopback
+                        break
+
+            if target_info is None:
+                return False
+
+            channels = max(1, int(target_info["maxInputChannels"]))
+            rate = int(target_info["defaultSampleRate"])
+            self._sample_rate = rate
+            self._device_name = str(target_info.get("name", "WASAPI Loopback"))
+
+            def _cb(in_data: bytes, _frame_count: int, _time_info: dict, _status: int):
+                if not self._running:
+                    return (None, pyaudio.paComplete)
+                arr = np.frombuffer(in_data, dtype=np.float32)
+                if channels >= 2 and arr.size >= channels:
+                    reshaped = arr.reshape(-1, channels)
+                    self._push_stereo(reshaped[:, 0], reshaped[:, 1])
+                elif arr.size > 0:
+                    self._push_stereo(arr, arr)
+                return (None, pyaudio.paContinue)
+
+            stream = pa.open(
+                format=pyaudio.paFloat32,
+                channels=channels,
+                rate=rate,
+                frames_per_buffer=512,
+                input=True,
+                input_device_index=int(target_info["index"]),
+                stream_callback=_cb,
+            )
+            stream.start_stream()
+            while self._running and stream.is_active():
+                time.sleep(0.05)
+            return True
+        except Exception as exc:
+            self.error_message = f"WASAPI loopback error: {exc}"
+            return False
+        finally:
+            try:
+                if stream is not None:
+                    stream.stop_stream()
+                    stream.close()
+            except Exception:
+                pass
+            try:
+                if pa is not None:
+                    pa.terminate()
+            except Exception:
+                pass
+
+    def _run_sounddevice(self, preferred_device: str) -> bool:
+        try:
+            dev_idx = None
+            if preferred_device and not preferred_device.startswith("Auto"):
+                for idx, d in enumerate(sd.query_devices()):
+                    if d.get("name") == preferred_device:
+                        dev_idx = idx
+                        break
+            info = sd.query_devices(dev_idx, kind="input")
+            channels = min(2, max(1, int(info.get("max_input_channels", 2))))
+            rate = int(info.get("default_samplerate", 48000))
+            self._sample_rate = rate
+            self._device_name = str(info.get("name", "sounddevice input"))
+
+            def _cb(indata: np.ndarray, _frames: int, _t: object, _status: object) -> None:
+                if indata.shape[1] >= 2:
+                    self._push_stereo(indata[:, 0], indata[:, 1])
+                else:
+                    self._push_stereo(indata[:, 0], indata[:, 0])
+
+            with sd.InputStream(
+                device=dev_idx,
+                channels=channels,
+                samplerate=rate,
+                blocksize=512,
+                dtype="float32",
+                callback=_cb,
+            ):
+                while self._running:
+                    time.sleep(0.05)
+            return True
+        except Exception as exc:
+            self.error_message = f"Audio input error: {exc}"
+            return False
+
+    def _update_agc(self, now: float, rms: float, peak: float) -> float:
+        """Rolling 3-second Automatic Gain Control so quiet & loud tracks hit full dynamic range."""
+        self._rms_window.append((now, rms))
+        self._peak_window.append((now, peak))
+        cutoff = now - self.AGC_WINDOW_S
+        while self._rms_window and self._rms_window[0][0] < cutoff:
+            self._rms_window.popleft()
+        while self._peak_window and self._peak_window[0][0] < cutoff:
+            self._peak_window.popleft()
+
+        rolling_peak = max((v for _, v in self._peak_window), default=0.05)
+        rolling_rms = max((v for _, v in self._rms_window), default=0.02)
+        ref = max(rolling_peak * 0.72, rolling_rms * 2.1, 0.015)
+        desired_gain = max(0.8, min(32.0, 0.92 / ref))
+        # Fast attenuation on sudden loud drops, smooth rise on quiet intros
+        if desired_gain < self._agc_gain:
+            self._agc_gain = self._agc_gain * 0.55 + desired_gain * 0.45
+        else:
+            self._agc_gain = self._agc_gain * 0.94 + desired_gain * 0.06
+        return self._agc_gain
+
+    @staticmethod
+    def _punch_dimming(energy: float, punchiness: float, beat_boost: float, hold: float) -> float:
+        """Wide contrast expansion: 15% floor on quiet passages -> 100% punch on hits."""
+        e = max(0.0, min(1.0, energy * (0.78 + 0.35 * punchiness)))
+        # Exponential contrast curve (energy ** 1.8) makes drops hit dramatically
+        shaped = math.pow(e, 1.8)
+        hit_lift = hold * min(0.85, beat_boost * 1.15)
+        val = 0.15 + 0.85 * min(1.0, shaped + hit_lift)
+        return max(15.0, min(100.0, val * 100.0))
+
+    def analyze(
+        self,
+        *,
+        mode: str = "stereo_pan",
+        palette: str = "neon_club",
+        punchiness: float = 1.35,
+        crossover_hz: int = 140,
+        treble_hz: int = 2200,
+        sensitivity: float = 1.35,
+        beat_boost: float = 0.55,
+        fixture_mode: str = "stereo",
+        drop_sensitivity: float = 0.70,
+        lead_delay_ms: float = 0.0,
+        now: float | None = None,
+    ) -> AudioSnapshot:
+        now = time.monotonic() if now is None else now
+        dt = max(0.005, min(0.25, now - self._last_analyze_t)) if self._last_analyze_t > 0 else 0.03
+        self._last_analyze_t = now
+        with self._lock:
+            sig_l = self._ring_l.copy()
+            sig_r = self._ring_r.copy()
+            sr = self._sample_rate
+
+        rms_l = float(np.sqrt(np.mean(sig_l * sig_l)) + 1e-9)
+        rms_r = float(np.sqrt(np.mean(sig_r * sig_r)) + 1e-9)
+        rms_avg = 0.5 * (rms_l + rms_r)
+        peak_now = max(float(np.max(np.abs(sig_l))), float(np.max(np.abs(sig_r))))
+
+        agc = self._update_agc(now, rms_avg, peak_now)
+        eff_gain = agc * max(0.35, float(sensitivity)) * 0.65
+
+        spec_l = np.abs(rfft(sig_l * self._window)) / (self.FFT_SIZE * 0.25)
+        spec_r = np.abs(rfft(sig_r * self._window)) / (self.FFT_SIZE * 0.25)
+        freqs = rfftfreq(self.FFT_SIZE, 1.0 / max(8000, sr))
+
+        # 32-band logarithmic spectrum for visualizer
+        raw_l = np.zeros(self.NUM_BANDS, dtype=np.float32)
+        raw_r = np.zeros(self.NUM_BANDS, dtype=np.float32)
+        for i in range(self.NUM_BANDS):
+            mask = (freqs >= self._band_edges[i]) & (freqs < self._band_edges[i + 1])
+            if np.any(mask):
+                raw_l[i] = float(np.mean(spec_l[mask]))
+                raw_r[i] = float(np.mean(spec_r[mask]))
+
+        raw_l = np.clip(np.power(raw_l * eff_gain * 1.45, 0.72), 0.0, 1.0)
+        raw_r = np.clip(np.power(raw_r * eff_gain * 1.45, 0.72), 0.0, 1.0)
+
+        self._smooth_l_bands = np.where(
+            raw_l > self._smooth_l_bands,
+            self._smooth_l_bands * 0.22 + raw_l * 0.78,
+            self._smooth_l_bands * 0.72 + raw_l * 0.28,
+        )
+        self._smooth_r_bands = np.where(
+            raw_r > self._smooth_r_bands,
+            self._smooth_r_bands * 0.22 + raw_r * 0.78,
+            self._smooth_r_bands * 0.72 + raw_r * 0.28,
+        )
+
+        # Positive spectral flux beat & snare/vocal onset detection
+        mono = 0.5 * (spec_l + spec_r)
+        bass_hi = max(80.0, float(crossover_hz))
+        bass_mask = (freqs >= 30.0) & (freqs <= bass_hi)
+        snare_lo = min(1500.0, max(900.0, float(treble_hz) * 0.7))
+        snare_hi = max(3500.0, min(5500.0, float(treble_hz) * 2.2))
+        snare_mask = (freqs >= snare_lo) & (freqs <= snare_hi)
+
+        mag_bass = mono[bass_mask] * eff_gain
+        mag_snare = mono[snare_mask] * eff_gain
+
+        if self._prev_mag_bass is not None and self._prev_mag_bass.shape == mag_bass.shape:
+            bass_flux = float(np.sum(np.maximum(0.0, mag_bass - self._prev_mag_bass)))
+        else:
+            bass_flux = 0.0
+        if self._prev_mag_snare is not None and self._prev_mag_snare.shape == mag_snare.shape:
+            snare_flux = float(np.sum(np.maximum(0.0, mag_snare - self._prev_mag_snare)))
+        else:
+            snare_flux = 0.0
+        self._prev_mag_bass = mag_bass.copy()
+        self._prev_mag_snare = mag_snare.copy()
+
+        self._bass_flux_hist.append(bass_flux)
+        self._snare_flux_hist.append(snare_flux)
+
+        bass_mean = sum(self._bass_flux_hist) / max(1, len(self._bass_flux_hist))
+        snare_mean = sum(self._snare_flux_hist) / max(1, len(self._snare_flux_hist))
+        # Higher punchiness slightly lowers onset threshold so beats fire eagerly
+        thresh_scale = max(1.18, 1.55 - 0.18 * punchiness)
+
+        beat_active = (
+            len(self._bass_flux_hist) > 8
+            and bass_flux > 0.08
+            and bass_flux > bass_mean * thresh_scale
+            and (now - self._last_beat_t) > 0.17
+        )
+        snare_active = (
+            len(self._snare_flux_hist) > 8
+            and snare_flux > 0.12
+            and snare_flux > snare_mean * (thresh_scale + 0.08)
+            and (now - self._last_snare_t) > 0.16
+        )
+
+        # Normalized band energies for brightness/color curves
+        bass_e = min(1.0, float(np.mean(mag_bass)) * 1.15) if mag_bass.size else 0.0
+        snare_e = min(1.0, float(np.mean(mag_snare)) * 1.65) if mag_snare.size else 0.0
+        high_mask = (freqs >= 1500.0) & (freqs <= 8000.0)
+        high_e = min(1.0, float(np.mean(mono[high_mask] * eff_gain)) * 1.85) if np.any(high_mask) else snare_e
+        left_e = min(1.0, rms_l * eff_gain * 1.35)
+        right_e = min(1.0, rms_r * eff_gain * 1.35)
+
+        # Feed 8s onset strength envelope & re-estimate BPM every 1.0s (0.4s during fast re-lock)
+        onset_strength = bass_flux + 0.8 * snare_flux
+        self._onset_env.append((now, onset_strength))
+        if beat_active or snare_active:
+            self._onset_times.append(now)
+        est_interval = 0.4 if now < self._fast_relock_until else 1.0
+        if rms_avg >= 0.0005 and (now - self._last_bpm_est_t) >= est_interval:
+            self._last_bpm_est_t = now
+            self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
+
+        # Song section & rhythm-change state machine (0.5s short vs 6.0s medium baselines)
+        self._bass_hist_t.append((now, bass_e))
+        self._high_hist_t.append((now, high_e))
+        while self._bass_hist_t and self._bass_hist_t[0][0] < now - 6.0:
+            self._bass_hist_t.popleft()
+        while self._high_hist_t and self._high_hist_t[0][0] < now - 6.0:
+            self._high_hist_t.popleft()
+        while self._onset_times and self._onset_times[0] < now - 3.0:
+            self._onset_times.popleft()
+
+        bass_05 = [v for t, v in self._bass_hist_t if t >= now - 0.5]
+        bass_60 = [v for _, v in self._bass_hist_t]
+        high_05 = [v for t, v in self._high_hist_t if t >= now - 0.5]
+        high_60 = [v for _, v in self._high_hist_t]
+        b_short = sum(bass_05) / max(1, len(bass_05))
+        b_med = sum(bass_60) / max(1, len(bass_60))
+        h_short = sum(high_05) / max(1, len(high_05))
+        h_med = sum(high_60) / max(1, len(high_60))
+        bass_ratio = b_short / max(0.04, b_med)
+        high_ratio = h_short / max(0.04, h_med)
+
+        # Rhythm density shift (> 35%) -> fast re-lock & fresh palette pair
+        density = len(self._onset_times) / 3.0
+        if self._prev_density > 0.8 and abs(density - self._prev_density) / self._prev_density > 0.35:
+            self._fast_relock_until = now + 1.2
+            self._shift_until = now + 1.6
+        self._prev_density = self._prev_density * 0.85 + density * 0.15
+
+        # DROP impact threshold scaled by Sensibilità Drop (0..100%, default 70% -> 1.77x)
+        ds = max(0.0, min(1.0, float(drop_sensitivity)))
+        drop_mult = 2.4 - ds * 0.9
+        drop_impact = (
+            len(self._bass_hist_t) >= 8
+            and bass_e > 0.38
+            and bass_ratio > drop_mult
+            and (beat_active or bass_flux > 0.12)
+            and (now - self._last_drop_t) > 1.8
+        )
+        if drop_impact:
+            self._last_drop_t = now
+            self._drop_until = now + 3.2
+
+        if now < self._drop_until:
+            self._song_state = "drop"
+        elif now < self._shift_until:
+            self._song_state = "rhythm_shift"
+        elif high_ratio > 1.32 and bass_ratio < 0.85 and h_short > 0.16:
+            self._song_state = "buildup"
+        elif bass_ratio < 0.55 and rms_avg >= 0.0005:
+            self._song_state = "breakdown"
+        else:
+            self._song_state = "groove"
+
+        # Latency-compensated predictive beat clock (4/4 bar counter)
+        beat_period_s = 60.0 / max(65.0, min(185.0, self._bpm))
+        lead_phase = max(0.0, min(0.35, (max(0.0, float(lead_delay_ms)) / 1000.0) / beat_period_s))
+        prev_phase = self._beat_phase
+        self._beat_phase = (self._beat_phase + dt / beat_period_s) % 1.0
+        if beat_active and self._bpm_confidence > 0.35:
+            # Gentle phase-lock pull toward real onset peak
+            if self._beat_phase > 0.5:
+                self._beat_phase = self._beat_phase * 0.45 + 1.0 * 0.55
+            else:
+                self._beat_phase = self._beat_phase * 0.45
+
+        eff_prev = (prev_phase + lead_phase) % 1.0
+        eff_now = (self._beat_phase + lead_phase) % 1.0
+        pred_hit = (eff_now < eff_prev) and (now - self._last_pred_beat_t) > beat_period_s * 0.55
+        if pred_hit and (self._bpm_confidence > 0.30 or beat_active):
+            self._last_pred_beat_t = now
+            self._bar_beat = (self._bar_beat % 4) + 1
+        elif beat_active and (now - self._last_pred_beat_t) > beat_period_s * 0.65:
+            self._last_pred_beat_t = now
+            self._bar_beat = (self._bar_beat % 4) + 1
+
+        effective_hit = bool(beat_active or pred_hit)
+        is_downbeat = effective_hit and self._bar_beat == 1
+
+        colors = MUSIC_PALETTES.get(palette, MUSIC_PALETTES["neon_club"])
+        n_col = len(colors)
+
+        # Bold hue jumps (+90°..+140° on Beat 1 / Drop 180° flip; crisp L/R accents on Beats 2-4)
+        if drop_impact:
+            self._beat_hold = 1.0
+            self._swap_flip = not self._swap_flip
+            self._flow_hue = (self._flow_hue + 180.0) % 360.0
+            self._flow_hue_r = (self._flow_hue + 180.0) % 360.0
+            self._palette_idx_l = (self._palette_idx_l + max(1, n_col // 2)) % n_col
+            self._palette_idx_r = (self._palette_idx_l + max(1, n_col // 2)) % n_col
+        elif effective_hit:
+            self._last_beat_t = now
+            self._beat_hold = 1.0 if is_downbeat else 0.78
+            self._swap_flip = not self._swap_flip
+            jump = (92.0 + 48.0 * min(1.0, bass_e)) if is_downbeat else (45.0 + 35.0 * min(1.0, bass_e))
+            self._flow_hue = (self._flow_hue + jump) % 360.0
+            self._flow_hue_r = (self._flow_hue + 140.0) % 360.0
+            self._palette_idx_l = (self._palette_idx_l + 1) % n_col
+            self._palette_idx_r = (self._palette_idx_l + max(1, n_col // 2)) % n_col
+        else:
+            # Tempo-aware decay proportional to 60000 / bpm
+            decay_factor = math.pow(0.28, dt / max(0.25, beat_period_s))
+            self._beat_hold *= decay_factor
+
+        if snare_active:
+            self._last_snare_t = now
+            self._snare_hold = 1.0
+            self._flow_hue_r = (self._flow_hue_r + 88.0) % 360.0
+            self._palette_idx_r = (self._palette_idx_r + 1) % n_col
+        else:
+            self._snare_hold *= 0.68
+
+        # Quiet passage fallback (no audio -> dim standby glow)
+        if rms_avg < 0.0005:
+            self._beat_hold = 0.0
+            self._snare_hold = 0.0
+            left_e = 0.0
+            right_e = 0.0
+            bass_e = 0.0
+            snare_e = 0.0
+
+        # Mode mapping with bold palette contrast
+        if mode == "bass_treble":
+            base_l = colors[self._palette_idx_l % n_col]
+            base_r = colors[(self._palette_idx_r + 1) % n_col]
+            self._target_l_rgb = lerp_rgb_oklab(base_l, (255, 245, 225), 0.35 * self._beat_hold)
+            self._target_r_rgb = lerp_rgb_oklab(base_r, (220, 250, 255), 0.40 * self._snare_hold)
+            raw_l_dim = self._punch_dimming(bass_e, punchiness, beat_boost, self._beat_hold)
+            raw_r_dim = self._punch_dimming(snare_e, punchiness, beat_boost, self._snare_hold)
+        elif mode == "spectral_flow":
+            # Bold OKLab hue jumps driven by flux beats + continuous energy drift
+            self._flow_hue = (self._flow_hue + 0.6 + 5.5 * bass_e * punchiness) % 360.0
+            self._flow_hue_r = (self._flow_hue_r + 0.6 + 5.0 * snare_e * punchiness) % 360.0
+            self._target_l_rgb = oklch_to_srgb255(0.68 + 0.22 * self._beat_hold, 0.29, math.radians(self._flow_hue))
+            self._target_r_rgb = oklch_to_srgb255(0.68 + 0.22 * self._snare_hold, 0.29, math.radians(self._flow_hue_r))
+            raw_l_dim = self._punch_dimming(max(left_e, bass_e), punchiness, beat_boost, self._beat_hold)
+            raw_r_dim = self._punch_dimming(max(right_e, snare_e), punchiness, beat_boost, self._snare_hold)
+        else:
+            # True Stereo Channel Panning with dramatic L/R palette flips on beats
+            idx_a = self._palette_idx_l % n_col
+            idx_b = self._palette_idx_r % n_col
+            if self._swap_flip:
+                self._target_l_rgb, self._target_r_rgb = colors[idx_b], colors[idx_a]
+            else:
+                self._target_l_rgb, self._target_r_rgb = colors[idx_a], colors[idx_b]
+            if beat_active:
+                self._target_l_rgb = lerp_rgb_oklab(self._target_l_rgb, (255, 255, 255), 0.26)
+            if snare_active:
+                self._target_r_rgb = lerp_rgb_oklab(self._target_r_rgb, (255, 255, 255), 0.30)
+            raw_l_dim = self._punch_dimming(max(left_e, bass_e * 0.85), punchiness, beat_boost, self._beat_hold)
+            raw_r_dim = self._punch_dimming(max(right_e, snare_e * 0.85), punchiness, beat_boost, self._snare_hold)
+
+        # Song-state reactive dimming & transition overrides
+        if self._song_state == "breakdown":
+            raw_l_dim = max(25.0, min(52.0, raw_l_dim * 0.65))
+            raw_r_dim = max(25.0, min(52.0, raw_r_dim * 0.65))
+            blend = 0.10
+        elif self._song_state == "buildup":
+            climb = 35.0 + 55.0 * min(1.0, high_e * 1.4)
+            pulse = 12.0 if int(now * 8) % 2 == 0 else -12.0
+            raw_l_dim = max(22.0, min(95.0, climb + pulse))
+            raw_r_dim = max(22.0, min(95.0, climb - pulse))
+            blend = 0.42
+        elif drop_impact:
+            raw_l_dim = 100.0
+            raw_r_dim = 100.0
+            blend = 0.92
+        else:
+            blend = 0.68 if effective_hit else (0.55 if snare_active else 0.24)
+
+        self._cur_l_rgb = lerp_rgb_oklab(self._cur_l_rgb, self._target_l_rgb, blend)
+        self._cur_r_rgb = lerp_rgb_oklab(self._cur_r_rgb, self._target_r_rgb, blend)
+
+        # Fast attack on hits, tempo-aware crisp decay
+        decay_dim = math.pow(0.22, dt / max(0.28, beat_period_s))
+        self._prev_l_dim = (
+            raw_l_dim if raw_l_dim > self._prev_l_dim else self._prev_l_dim * decay_dim + raw_l_dim * (1.0 - decay_dim)
+        )
+        self._prev_r_dim = (
+            raw_r_dim if raw_r_dim > self._prev_r_dim else self._prev_r_dim * decay_dim + raw_r_dim * (1.0 - decay_dim)
+        )
+
+        eff_fixture_mode = "pingpong" if self._song_state == "drop" else fixture_mode
+        frame = apply_fixture_mode(
+            BulbFrame(
+                self._cur_l_rgb,
+                int(round(max(15.0, min(100.0, self._prev_l_dim)))),
+                self._cur_r_rgb,
+                int(round(max(15.0, min(100.0, self._prev_r_dim)))),
+            ),
+            eff_fixture_mode,
+            now,
+        )
+        return AudioSnapshot(
+            frame=frame,
+            left_bands=self._smooth_l_bands.copy(),
+            right_bands=self._smooth_r_bands.copy(),
+            beat_active=effective_hit,
+            snare_active=snare_active,
+            rms_left=rms_l,
+            rms_right=rms_r,
+            device_name=self._device_name,
+            agc_gain=agc,
+            bpm=self._bpm,
+            bpm_confidence=self._bpm_confidence,
+            beat_phase=round(self._beat_phase, 3),
+            bar_beat=self._bar_beat,
+            song_state=self._song_state,
+            drop_impact=drop_impact,
+        )
