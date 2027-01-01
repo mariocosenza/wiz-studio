@@ -1389,3 +1389,46 @@ def test_video_audio_fusion_envelope_and_unified_mode():
     snap = ae.analyze(fixture_mode="unified", now=10.0)
     assert snap.frame.left_rgb == snap.frame.right_rgb
     assert snap.frame.left_dimming == snap.frame.right_dimming
+
+
+def test_webcam_no_dshow_probe_and_caching(monkeypatch):
+    import os
+    import pathlib
+
+    import wiz_studio.screen_sync as ss
+
+    # 1. Ensure CAP_DSHOW is not actively used in code
+    src_text = pathlib.Path("src/wiz_studio/screen_sync.py").read_text(encoding="utf-8")
+    code_lines = [ln for ln in src_text.splitlines() if not ln.lstrip().startswith("#")]
+    assert "cv2.CAP_DSHOW" not in "\n".join(code_lines)
+
+    # 2. _import_cv2_silent configures silent OpenCV logs and disables DirectShow priority
+    monkeypatch.delenv("OPENCV_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("OPENCV_VIDEOIO_PRIORITY_DSHOW", raising=False)
+    cv2_mod = ss._import_cv2_silent()
+    assert cv2_mod is not None
+    assert os.environ.get("OPENCV_LOG_LEVEL") == "SILENT"
+    assert os.environ.get("OPENCV_VIDEOIO_PRIORITY_DSHOW") == "0"
+
+    # 3. list_webcams caches results and does not re-enumerate without force_refresh=True
+    calls = {"count": 0}
+
+    def _fake_pnp():
+        calls["count"] += 1
+        return [{"index": 0, "label": "Test Cam"}]
+
+    monkeypatch.setattr(ss, "_WEBCAM_CACHE", None)
+    monkeypatch.setattr(ss, "_enumerate_windows_cameras_pnp", _fake_pnp)
+    monkeypatch.setattr(ss.sys, "platform", "win32")
+
+    assert ss.get_cached_webcams() == []
+    assert calls["count"] == 0
+
+    first = ss.list_webcams()
+    second = ss.list_webcams()
+    assert first == second == [{"index": 0, "label": "Test Cam"}]
+    assert calls["count"] == 1
+
+    refreshed = ss.list_webcams(force_refresh=True)
+    assert refreshed == [{"index": 0, "label": "Test Cam"}]
+    assert calls["count"] == 2

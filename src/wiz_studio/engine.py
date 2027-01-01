@@ -47,7 +47,7 @@ from .presence_sense import (
     scan_wifi_devices,
 )
 from .scenes import SCENE_CATALOG, BulbFrame, SceneEngine, apply_fixture_mode, make_normal_light_frame
-from .screen_sync import ScreenSyncEngine, list_monitors, list_webcams
+from .screen_sync import ScreenSyncEngine, get_cached_webcams, list_monitors, list_webcams
 from .timer_scheduler import (
     ACTION_OPTIONS,
     SCHEDULE_ACTION_OPTIONS,
@@ -923,7 +923,7 @@ class StudioEngine:
                     for m in SCENE_CATALOG
                 ],
                 "monitors": [asdict(m) for m in list_monitors()],
-                "webcams": list_webcams(),
+                "webcams": (list_webcams() if self.cfg.screen_video_source == "webcam" else get_cached_webcams()),
                 "audio_devices": list_audio_devices(),
                 "audio_palettes": {
                     pid: {
@@ -1250,6 +1250,7 @@ class StudioEngine:
         return True
 
     def set_screen_options(self, opts: dict[str, Any]) -> bool:
+        switched_to_webcam = False
         with self._lock:
             if "monitor_index" in opts:
                 self.cfg.screen_monitor_index = int(opts["monitor_index"])
@@ -1257,6 +1258,8 @@ class StudioEngine:
                 new_src = str(opts["video_source"])
                 if new_src != "webcam":
                     self.screen_engine.release_webcam()
+                else:
+                    switched_to_webcam = True
                 self.cfg.screen_video_source = new_src
             if "webcam_index" in opts:
                 new_idx = max(0, int(opts["webcam_index"]))
@@ -1286,7 +1289,14 @@ class StudioEngine:
             if "screen_ignore_mask" in opts and opts["screen_ignore_mask"] in ("none", "cinema_subs", "gaming_hud"):
                 self.cfg.screen_ignore_mask = str(opts["screen_ignore_mask"])
             self.cfg.save()
+        if switched_to_webcam:
+            # Lazily enumerate webcams outside the lock only when user explicitly selects webcam mode
+            list_webcams()
         return True
+
+    def refresh_webcams(self) -> list[dict[str, int | str]]:
+        """Explicitly refresh cached webcam list on user request (never runs at startup)."""
+        return list_webcams(force_refresh=True)
 
     def set_video_audio_balance(self, balance: float) -> bool:
         with self._lock:

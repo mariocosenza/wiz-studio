@@ -42,6 +42,7 @@ _ALLOWED_METHODS = {
     "set_global_bounds",
     "set_normal_light",
     "set_screen_options",
+    "refresh_webcams",
     "set_audio_options",
     "set_video_audio_balance",
     "activate_scene",

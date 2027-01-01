@@ -9,7 +9,10 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -342,29 +345,93 @@ def extract_vibrant_color_oklab(
     return rgb, dim
 
 
-def list_webcams(max_probe: int = 4) -> list[dict[str, int | str]]:
-    """Probe local webcam / virtual camera indices (DroidCam, Iriun, Camo) via lazy OpenCV."""
-    cams: list[dict[str, int | str]] = []
+_WEBCAM_CACHE: list[dict[str, int | str]] | None = None
+
+
+def _import_cv2_silent():
+    """Lazy-import OpenCV with silent logging and DirectShow priority disabled."""
+    os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+    os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
+    os.environ.setdefault("OPENCV_VIDEOIO_PRIORITY_DSHOW", "0")
+    import cv2  # type: ignore[import-untyped]
+
     try:
-        import cv2  # type: ignore[import-untyped]
+        cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
     except Exception:
+        pass
+    return cv2
+
+
+def _enumerate_windows_cameras_pnp() -> list[dict[str, int | str]]:
+    """Lightweight Windows Camera enumeration via Get-PnpDevice (never triggers DirectShow/VCAMDS)."""
+    cams: list[dict[str, int | str]] = []
+    if sys.platform != "win32":
         return cams
-    backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-    for idx in range(max_probe):
-        cap = None
+    ps_cmd = (
+        "Get-PnpDevice -Class Camera -Status OK -ErrorAction SilentlyContinue | "
+        "Select-Object -ExpandProperty FriendlyName | ConvertTo-Json -Compress"
+    )
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+            capture_output=True,
+            text=True,
+            timeout=3.5,
+            creationflags=creationflags,
+            check=False,
+        )
+        out = (proc.stdout or "").strip()
+        if not out:
+            return cams
+        parsed = json.loads(out)
+        names = [parsed] if isinstance(parsed, str) else list(parsed) if isinstance(parsed, list) else []
+        for idx, raw_name in enumerate(names):
+            name = str(raw_name).strip()
+            if name:
+                cams.append({"index": idx, "label": name})
+    except Exception:
+        pass
+    return cams
+
+
+def get_cached_webcams() -> list[dict[str, int | str]]:
+    """Return cached camera list without triggering any device probing."""
+    return list(_WEBCAM_CACHE) if _WEBCAM_CACHE is not None else []
+
+
+def list_webcams(max_probe: int = 4, *, force_refresh: bool = False) -> list[dict[str, int | str]]:
+    """Enumerate local webcams safely with in-memory caching & zero DirectShow/VCAMDS spam."""
+    global _WEBCAM_CACHE
+    if _WEBCAM_CACHE is not None and not force_refresh:
+        return list(_WEBCAM_CACHE)
+
+    cams: list[dict[str, int | str]] = []
+    if sys.platform == "win32":
+        # Non-intrusive PnP/WMI lookup avoids initializing NVIDIA Broadcast / DirectShow drivers
+        cams = _enumerate_windows_cameras_pnp()
+    else:
         try:
-            cap = cv2.VideoCapture(idx, backend)
-            if cap is not None and cap.isOpened():
-                cams.append({"index": idx, "label": f"Camera {idx}"})
-        except Exception:
-            pass
-        finally:
-            if cap is not None:
+            cv2 = _import_cv2_silent()
+            for idx in range(max_probe):
+                cap = None
                 try:
-                    cap.release()
+                    cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
+                    if cap is not None and cap.isOpened():
+                        cams.append({"index": idx, "label": f"Camera {idx}"})
                 except Exception:
                     pass
-    return cams
+                finally:
+                    if cap is not None:
+                        try:
+                            cap.release()
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+    _WEBCAM_CACHE = cams
+    return list(cams)
 
 
 def apply_cam_margin_crop(img: np.ndarray, crop_pct: int) -> tuple[np.ndarray, float, float]:
@@ -438,7 +505,7 @@ class ScreenSyncEngine:
         if not jpeg_bytes:
             return False
         try:
-            import cv2  # type: ignore[import-untyped]
+            cv2 = _import_cv2_silent()
 
             arr = np.frombuffer(jpeg_bytes, dtype=np.uint8)
             bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -462,14 +529,15 @@ class ScreenSyncEngine:
     def grab_webcam_frame(self, cam_index: int = 0) -> np.ndarray | None:
         t0 = time.perf_counter()
         try:
-            import cv2  # type: ignore[import-untyped]
+            cv2 = _import_cv2_silent()
         except Exception:
             self._backend = "opencv missing"
             return None
         if self._cv_cap is None or self._cv_idx != cam_index:
             self.release_webcam()
             try:
-                backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+                # Prefer Windows Media Foundation (CAP_MSMF) over CAP_DSHOW to avoid VCAMDS spam
+                backend = cv2.CAP_MSMF if sys.platform == "win32" else cv2.CAP_ANY
                 cap = cv2.VideoCapture(cam_index, backend)
                 if cap is None or not cap.isOpened():
                     self._backend = f"webcam {cam_index} unavailable"
