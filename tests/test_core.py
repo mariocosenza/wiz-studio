@@ -1435,9 +1435,33 @@ def test_webcam_no_dshow_probe_and_caching(monkeypatch):
 
 
 def test_weather_dry_sky_and_multistep_radar_scale():
-    from wiz_studio.weather_sync import WeatherSnapshot, WeatherSyncService, radar_mmh_to_band, radar_mmh_to_palette
+    from wiz_studio.weather_sync import (
+        WeatherSnapshot,
+        WeatherSyncService,
+        lat_lon_to_slippy_tile,
+        radar_mmh_to_band,
+        radar_mmh_to_palette,
+        sample_radar_tile_echoes,
+    )
 
-    # 1. Dry weather (0.0 mm/h) is NEVER rainy even if stale weather_code says drizzle
+    # 1. Slippy map tile math (Rome, IT at z=7 -> tile 68, 47)
+    tx, ty, px, py = lat_lon_to_slippy_tile(41.9028, 12.4964, zoom=7)
+    assert tx == 68 and ty == 47
+    assert 0 <= px <= 255 and 0 <= py <= 255
+
+    # 2. 3x3 RGBA tile echo sampling (center dry, west approaching storm, east dry)
+    tile = np.zeros((256, 256, 4), dtype=np.uint8)
+    # Paint a magenta severe hail cell West (px - 8, py)
+    tile[py - 1 : py + 2, (px - 8) - 1 : (px - 8) + 2] = (210, 40, 210, 255)
+    c_mmh, w_mmh, e_mmh = sample_radar_tile_echoes(tile, px, py, offset_px=8)
+    assert c_mmh == 0.0 and e_mmh == 0.0 and w_mmh > 15.0
+
+    # Single stray pixel in 3x3 center MUST NOT cause false rain (median ignores it)
+    tile[py, px] = (0, 119, 170, 255)
+    c_stray, _, _ = sample_radar_tile_echoes(tile, px, py, offset_px=8)
+    assert c_stray == 0.0
+
+    # 3. Dry weather (0.0 mm/h) is NEVER rainy even if stale weather_code says drizzle
     dry_day = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=10, weather_code=51, is_day=1)
     dry_night = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=10, weather_code=0, is_day=0)
     dry_clouds = WeatherSnapshot(precipitation_mmh=0.0, cloud_cover_pct=70, weather_code=3, is_day=1)
@@ -1447,41 +1471,57 @@ def test_weather_dry_sky_and_multistep_radar_scale():
     assert dry_day.radar_band == "dry"
 
     ws = WeatherSyncService(lambda _s: None)
-    # Day clear -> steady warm-neutral daylight, zero ripple flicker
     ws.snapshot = dry_day
     d1 = ws.sample_radar_frame(t=0.5)
     d2 = ws.sample_radar_frame(t=3.7)
     assert d1 == d2
     assert d1.left_dimming >= 80
-    # Night clear -> calm moonlit slate-blue, zero ripple flicker
     ws.snapshot = dry_night
     n1 = ws.sample_weather_frame(t=0.5)
     n2 = ws.sample_weather_frame(t=4.2)
     assert n1 == n2
     assert n1.left_rgb[2] > n1.left_rgb[0]
     assert n1.left_dimming < d1.left_dimming
-    # Dry overcast -> muted steady silver-mist
     ws.snapshot = dry_clouds
     c1 = ws.sample_weather_frame(t=1.0)
     c2 = ws.sample_weather_frame(t=5.5)
     assert c1 == c2
 
-    # 2. Multi-step radar precipitation bands & distinct color stops
+    # 4. Classic Windy Doppler bands & distinct Green -> Yellow -> Orange -> Red -> Magenta colors
     assert radar_mmh_to_band(0.0) == "dry"
     assert radar_mmh_to_band(0.5) == "light"
-    assert radar_mmh_to_band(2.5) == "moderate"
-    assert radar_mmh_to_band(7.0) == "heavy"
-    assert radar_mmh_to_band(15.0) == "storm"
+    assert radar_mmh_to_band(2.0) == "moderate"
+    assert radar_mmh_to_band(5.5) == "heavy"
+    assert radar_mmh_to_band(11.0) == "downpour"
+    assert radar_mmh_to_band(17.5) == "storm"
 
-    pal_l = radar_mmh_to_palette(0.5)
-    pal_m = radar_mmh_to_palette(2.5)
-    pal_h = radar_mmh_to_palette(7.0)
-    pal_s = radar_mmh_to_palette(15.0)
-    assert len({pal_l, pal_m, pal_h, pal_s}) == 4
+    pals = {
+        radar_mmh_to_palette(0.5),
+        radar_mmh_to_palette(2.0),
+        radar_mmh_to_palette(5.5),
+        radar_mmh_to_palette(11.0),
+        radar_mmh_to_palette(17.5),
+    }
+    assert len(pals) == 5
 
-    # 3. Simulated radar slider drives exact tiers cleanly
+    # 5. Directional West/East echoes: approaching rain Left (west) vs dry Right (east)
+    ws.snapshot = WeatherSnapshot(
+        precipitation_mmh=0.0,
+        cloud_cover_pct=20,
+        is_day=0,
+        radar_source="rainviewer",
+        radar_center_mmh=0.0,
+        radar_west_mmh=6.0,
+        radar_east_mmh=0.0,
+    )
+    dir_f = ws.sample_radar_frame(t=1.0)
+    # West (heavy orange) != East (dry moonlit slate-blue)
+    assert dir_f.left_rgb[0] > dir_f.right_rgb[0] + 50
+    assert dir_f.right_rgb == n1.right_rgb
+
+    # 6. Simulated radar slider drives exact tiers cleanly
     ws.snapshot = dry_day
     r_dry = ws.sample_radar_frame(t=1.0, sim_radar_mmh=0.0)
-    r_storm = ws.sample_radar_frame(t=1.0, sim_radar_mmh=15.0)
+    r_storm = ws.sample_radar_frame(t=1.0, sim_radar_mmh=17.5)
     assert r_dry == d1
     assert r_storm.left_rgb != r_dry.left_rgb

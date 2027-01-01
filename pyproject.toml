@@ -18,6 +18,7 @@ dependencies = [
     "dxcam>=0.0.5; sys_platform == 'win32'",
     "PyAudioWPatch>=0.2.12.6; sys_platform == 'win32'",
     "sounddevice>=0.4.6",
+    "pillow>=13.0.0",
 ]
 
 [dependency-groups]

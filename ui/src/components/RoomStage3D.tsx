@@ -357,7 +357,7 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
     (sceneId === "thunderstorm" ||
       (isLiveWxScene &&
         rainRate > 0.05 &&
-        (rainRate > 10.0 || (weatherCode >= 95 && weatherCode <= 99))));
+        (rainRate > 15.0 || (weatherCode >= 95 && weatherCode <= 99))));
   const isSnow =
     mode === "scene" && sceneId === "live_weather" && cond === "wx_snow" && rainRate <= 0.05;
   const isNight =
@@ -373,13 +373,15 @@ const ExteriorWindowWeather: React.FC<{ live: LiveState | null; softTex: THREE.C
   const isSunny = !isNight && !isStorm && !isRain && cloudPct < 25;
 
   const rainStreakColor =
-    isStorm || rainRate > 10.0
-      ? "#E879F9"
-      : rainRate >= 4.0
-        ? "#A78BFA"
-        : rainRate >= 1.0
-          ? "#38BDF8"
-          : "#67E8F9";
+    isStorm || rainRate > 15.0
+      ? "#D946EF"
+      : rainRate >= 8.0
+        ? "#EF4444"
+        : rainRate >= 3.5
+          ? "#F97316"
+          : rainRate >= 1.0
+            ? "#EAB308"
+            : "#10B981";
 
   const skyMat = useMemo(() => makeSkyShaderMaterial(), []);
   const moonTex = useMemo(() => makeMoonTexture(), []);

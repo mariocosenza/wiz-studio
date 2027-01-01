@@ -197,7 +197,10 @@ export interface LiveState {
     wind: number;
     is_day?: number;
     weather_code?: number;
-    radar_band?: "dry" | "light" | "moderate" | "heavy" | "storm";
+    radar_band?: "dry" | "light" | "moderate" | "heavy" | "downpour" | "storm";
+    radar_source?: "rainviewer" | "open_meteo";
+    radar_west_mmh?: number | null;
+    radar_east_mmh?: number | null;
     cond_key: string;
     updated: boolean;
     updated_hhmm?: string;

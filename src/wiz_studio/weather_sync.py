@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import io
 import math
 import random
 import threading
@@ -19,6 +20,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 import httpx
+import numpy as np
+from PIL import Image
 
 from .astro_sync import AstroSnapshot, sample_solar_frame
 from .color_engine import lerp_rgb_oklab
@@ -40,16 +43,21 @@ class WeatherSnapshot:
     weather_code: int = 0
     wind_speed_kmh: float = 0.0
     is_day: int | None = None
+    radar_source: str = "open_meteo"  # "rainviewer" | "open_meteo"
+    radar_center_mmh: float | None = None
+    radar_west_mmh: float | None = None
+    radar_east_mmh: float | None = None
+    radar_timestamp: int = 0
     updated_at: float = 0.0
     error: str = ""
 
     @property
     def is_thunderstorm(self) -> bool:
-        return self.rain_intensity_mmh > 0.05 and (95 <= self.weather_code <= 99)
+        return self.rain_intensity_mmh > 0.05 and (95 <= self.weather_code <= 99 or self.rain_intensity_mmh > 15.0)
 
     @property
     def is_rainy(self) -> bool:
-        # Strictly trust real precipitation rate so dry skies (0.0 mm/h) never show false rain
+        # Strictly trust real precipitation rate / radar echo so dry skies (0.0 mm/h) never show false rain
         return self.rain_intensity_mmh > 0.05
 
     @property
@@ -60,20 +68,14 @@ class WeatherSnapshot:
 
     @property
     def rain_intensity_mmh(self) -> float:
-        return max(self.precipitation_mmh, self.rain_mmh + self.showers_mmh)
+        base = max(self.precipitation_mmh, self.rain_mmh + self.showers_mmh)
+        if self.radar_center_mmh is not None:
+            return max(base, self.radar_center_mmh)
+        return base
 
     @property
     def radar_band(self) -> str:
-        mmh = self.rain_intensity_mmh
-        if mmh <= 0.05:
-            return "dry"
-        if mmh < 1.0:
-            return "light"
-        if mmh < 4.0:
-            return "moderate"
-        if mmh <= 10.0:
-            return "heavy"
-        return "storm"
+        return radar_mmh_to_band(self.rain_intensity_mmh)
 
     @property
     def condition_key(self) -> str:
@@ -125,8 +127,102 @@ def geocode_city(city_name: str, lang: str = "it") -> tuple[str, float, float] |
     return (", ".join(label_parts), float(hit["latitude"]), float(hit["longitude"]))
 
 
+def lat_lon_to_slippy_tile(lat: float, lon: float, zoom: int = 7) -> tuple[int, int, int, int]:
+    """Convert (lat, lon) -> (tile_x, tile_y, pixel_x, pixel_y) for 256x256 Slippy Map PNG tiles."""
+    n = float(1 << zoom)
+    clamped_lat = max(-85.0511, min(85.0511, float(lat)))
+    lat_rad = math.radians(clamped_lat)
+    xf = ((float(lon) + 180.0) / 360.0) * n
+    yf = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n
+    tx = max(0, min(int(n) - 1, int(xf)))
+    ty = max(0, min(int(n) - 1, int(yf)))
+    px = max(0, min(255, int((xf - tx) * 256.0)))
+    py = max(0, min(255, int((yf - ty) * 256.0)))
+    return tx, ty, px, py
+
+
+def rainviewer_rgba_to_mmh(r: int, g: int, b: int, a: int) -> float:
+    """Estimate precipitation rate (mm/h) from RainViewer scheme-2 (Universal Blue) RGBA pixel."""
+    if a < 16:
+        return 0.0
+    af = a / 255.0
+    # Severe / Hail magenta-violet
+    if r >= 140 and b >= 140 and g <= 115 and a >= 100:
+        return round(16.0 + 4.0 * af, 2)
+    # Intense crimson-red
+    if r >= 180 and g <= 95 and b <= 95 and a >= 100:
+        return round(9.5 + 5.0 * af, 2)
+    # Heavy amber-orange
+    if r >= 185 and 95 < g <= 175 and b <= 115 and a >= 100:
+        return round(4.5 + 3.5 * af, 2)
+    # Yellow / warm-tan reflectivity band (scheme 2 encodes faint clouds with low alpha)
+    if r >= 120 and g >= 115 and b <= 175:
+        if af < 0.42:
+            return round(0.15 + 0.85 * af, 2)
+        return round(2.5 + 4.5 * ((af - 0.42) / 0.58), 2)
+    # Light pale cyan mist
+    if b >= 190 and g >= 180 and r >= 50:
+        return round(max(0.1, 0.9 * af), 2)
+    # Blue / deep-blue moderate echo
+    if b >= r + 35:
+        depth = max(0.0, min(1.0, (235.0 - float(g)) / 145.0))
+        return round((0.6 + 2.8 * depth) * max(0.35, af), 2)
+    return round(0.25 * af, 2)
+
+
+def sample_radar_tile_echoes(
+    rgba: np.ndarray,
+    px: int,
+    py: int,
+    *,
+    offset_px: int = 8,
+) -> tuple[float, float, float]:
+    """Sample 3x3 pixel neighborhoods (center, west/upwind, east/downwind) -> (center, west, east) mm/h."""
+    h, w = rgba.shape[:2]
+
+    def _box_mmh(cx: int, cy: int) -> float:
+        vals: list[float] = []
+        for yy in range(max(0, cy - 1), min(h, cy + 2)):
+            for xx in range(max(0, cx - 1), min(w, cx + 2)):
+                pr, pg, pb, pa = (int(rgba[yy, xx, c]) for c in range(4))
+                vals.append(rainviewer_rgba_to_mmh(pr, pg, pb, pa))
+        if not vals:
+            return 0.0
+        # Use median of 3x3 neighborhood so stray border pixels never cause false rain
+        vals.sort()
+        return round(float(vals[len(vals) // 2]), 2)
+
+    center = _box_mmh(px, py)
+    west = _box_mmh(max(1, px - offset_px), py)
+    east = _box_mmh(min(w - 2, px + offset_px), py)
+    return center, west, east
+
+
+def fetch_rainviewer_echo(lat: float, lon: float, zoom: int = 7) -> tuple[float, float, float, int] | None:
+    """Query RainViewer public radar API (zero API key) and sample center/west/east echoes in mm/h."""
+    meta = _http_get_json("https://api.rainviewer.com/public/weather-maps.json", timeout=6.0)
+    host = str(meta.get("host") or "").rstrip("/")
+    past = (meta.get("radar") or {}).get("past") or []
+    if not host or not past:
+        return None
+    latest = past[-1]
+    path = str(latest.get("path") or "")
+    ts = int(latest.get("time") or 0)
+    if not path:
+        return None
+
+    tx, ty, px, py = lat_lon_to_slippy_tile(lat, lon, zoom=zoom)
+    tile_url = f"{host}{path}/256/{zoom}/{tx}/{ty}/2/1_1.png"
+    resp = httpx.get(tile_url, headers={"User-Agent": "WiZStudio/3.0"}, timeout=6.0)
+    resp.raise_for_status()
+    img = Image.open(io.BytesIO(resp.content)).convert("RGBA")
+    arr = np.asarray(img, dtype=np.uint8)
+    center, west, east = sample_radar_tile_echoes(arr, px, py, offset_px=8)
+    return center, west, east, ts
+
+
 def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapshot:
-    """Fetch current weather + short-range precipitation radar from Open-Meteo."""
+    """Fetch current Open-Meteo conditions + live RainViewer radar echoes at (lat, lon)."""
     import urllib.parse
 
     params = urllib.parse.urlencode(
@@ -142,7 +238,22 @@ def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapsh
     cur = data.get("current") or {}
     rain_now = float(cur.get("rain") or 0.0)
     showers_now = float(cur.get("showers") or 0.0)
-    precip = max(float(cur.get("precipitation") or 0.0), rain_now + showers_now)
+    om_precip = max(float(cur.get("precipitation") or 0.0), rain_now + showers_now)
+
+    radar_source = "open_meteo"
+    rv_center: float | None = None
+    rv_west: float | None = None
+    rv_east: float | None = None
+    rv_ts = 0
+    try:
+        rv = fetch_rainviewer_echo(lat, lon, zoom=7)
+        if rv is not None:
+            rv_center, rv_west, rv_east, rv_ts = rv
+            radar_source = "rainviewer"
+    except Exception:
+        pass
+
+    eff_precip = max(om_precip, rv_center) if rv_center is not None else om_precip
     return WeatherSnapshot(
         city=city,
         lat=lat,
@@ -151,7 +262,7 @@ def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapsh
         apparent_temp_c=float(cur["apparent_temperature"])
         if cur.get("apparent_temperature") is not None
         else (float(cur["temperature_2m"]) if cur.get("temperature_2m") is not None else None),
-        precipitation_mmh=round(precip, 2),
+        precipitation_mmh=round(eff_precip, 2),
         rain_mmh=rain_now,
         showers_mmh=showers_now,
         snowfall_cmh=float(cur.get("snowfall") or 0.0),
@@ -159,6 +270,11 @@ def fetch_weather_radar(lat: float, lon: float, city: str = "") -> WeatherSnapsh
         weather_code=int(cur.get("weather_code") or 0),
         wind_speed_kmh=float(cur.get("wind_speed_10m") or 0.0),
         is_day=int(cur["is_day"]) if cur.get("is_day") is not None else None,
+        radar_source=radar_source,
+        radar_center_mmh=rv_center,
+        radar_west_mmh=rv_west,
+        radar_east_mmh=rv_east,
+        radar_timestamp=rv_ts,
         updated_at=time.time(),
     )
 
@@ -198,34 +314,39 @@ def temp_c_to_rgb(temp_c: float) -> tuple[int, int, int]:
 
 
 def radar_mmh_to_band(mmh: float) -> str:
-    """Classify precipitation intensity (mm/h) into calibrated radar tiers."""
+    """Classify precipitation intensity (mm/h) into classic Windy.com Doppler radar tiers."""
     v = max(0.0, float(mmh))
     if v <= 0.05:
         return "dry"
     if v < 1.0:
         return "light"
-    if v < 4.0:
+    if v < 3.5:
         return "moderate"
-    if v <= 10.0:
+    if v < 8.0:
         return "heavy"
+    if v <= 15.0:
+        return "downpour"
     return "storm"
 
 
 def radar_mmh_to_palette(mmh: float) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-    """Return (base_rgb, ripple_rgb) for the multi-step meteorological radar scale."""
+    """Return (base_rgb, ripple_rgb) for the classic Windy.com Green->Yellow->Orange->Red->Magenta scale."""
     band = radar_mmh_to_band(mmh)
     if band == "light":
-        # 0.1 - 1.0 mm/h: Soft Aqua-Cyan
-        return (24, 178, 210), (84, 232, 245)
+        # 0.1 - 1.0 mm/h: Radar Teal-Cyan -> Crisp Emerald Green (#10B981)
+        return (13, 148, 136), (16, 185, 129)
     if band == "moderate":
-        # 1.0 - 4.0 mm/h: Deep Electric Blue-Teal
-        return (10, 96, 208), (0, 196, 224)
+        # 1.0 - 3.5 mm/h: Vibrant Lime-Green -> Sunny Yellow (#EAB308)
+        return (132, 204, 22), (234, 179, 8)
     if band == "heavy":
-        # 4.0 - 10.0 mm/h: Intense Cobalt-Violet
-        return (32, 48, 220), (118, 42, 238)
+        # 3.5 - 8.0 mm/h: Deep Amber -> Vivid Radar Orange (#F97316)
+        return (217, 119, 6), (249, 115, 22)
+    if band == "downpour":
+        # 8.0 - 15.0 mm/h: Fiery Radar Crimson-Red (#EF4444)
+        return (185, 28, 28), (239, 68, 68)
     if band == "storm":
-        # > 10.0 mm/h: Deep Storm Purple-Crimson
-        return (88, 16, 156), (210, 26, 98)
+        # > 15.0 mm/h: Deep Radar Magenta-Violet (#D946EF)
+        return (134, 25, 143), (217, 70, 239)
     # 0.0 mm/h dry fallback
     return (72, 98, 152), (72, 98, 152)
 
@@ -369,12 +490,31 @@ class WeatherSyncService:
     ) -> BulbFrame:
         with self._lock:
             w = self.snapshot
-        mmh = max(0.0, float(sim_radar_mmh)) if sim_radar_mmh is not None else w.rain_intensity_mmh
-        if mmh <= 0.05:
-            # Dry sky: calm clear/moonlit/cloudy atmosphere, ZERO rain ripples
+        if sim_radar_mmh is not None:
+            mmh = max(0.0, float(sim_radar_mmh))
+            if mmh <= 0.05:
+                return self._sample_dry_sky(w, astro)
+            return self._sample_rain_radar_mmh(mmh, t, allow_lightning=(mmh > 15.0))
+
+        # Live radar: Left = West/Upwind (approaching), Right = Center/East (overhead/departing)
+        west_mmh = w.radar_west_mmh if w.radar_west_mmh is not None else w.rain_intensity_mmh
+        east_mmh = max(w.rain_intensity_mmh, w.radar_east_mmh or 0.0)
+        if w.rain_intensity_mmh <= 0.05 and west_mmh <= 0.05 and east_mmh <= 0.05:
+            # Strictly dry sky: calm clear/moonlit/cloudy atmosphere, ZERO rain ripples
             return self._sample_dry_sky(w, astro)
-        allow_lightning = (sim_radar_mmh is not None and mmh > 10.0) or (95 <= w.weather_code <= 99) or mmh > 10.0
-        return self._sample_rain_radar_mmh(mmh, t, allow_lightning=allow_lightning)
+
+        allow_lightning = (95 <= w.weather_code <= 99) or max(west_mmh, east_mmh) > 15.0
+        l_frame = (
+            self._sample_dry_sky(w, astro)
+            if west_mmh <= 0.05
+            else self._sample_rain_radar_mmh(west_mmh, t, allow_lightning=allow_lightning)
+        )
+        r_frame = (
+            self._sample_dry_sky(w, astro)
+            if east_mmh <= 0.05
+            else self._sample_rain_radar_mmh(east_mmh, t + 1.15, allow_lightning=allow_lightning)
+        )
+        return BulbFrame(l_frame.left_rgb, l_frame.left_dimming, r_frame.right_rgb, r_frame.right_dimming)
 
     def sample_temperature_frame(self, t: float, sim_temp_c: float | None = None) -> BulbFrame:
         """Left bulb = real temp (temperature_2m); Right bulb = apparent temp (apparent_temperature)."""
@@ -436,13 +576,15 @@ class WeatherSyncService:
         base, drop = radar_mmh_to_palette(mmh)
 
         if band == "light":
-            speed, depth, base_d, span_d = 0.85, 0.55, 42.0, 26.0
+            speed, depth, base_d, span_d = 0.85, 0.65, 42.0, 26.0
         elif band == "moderate":
-            speed, depth, base_d, span_d = 1.55, 0.80, 38.0, 44.0
+            speed, depth, base_d, span_d = 1.45, 0.82, 40.0, 38.0
         elif band == "heavy":
-            speed, depth, base_d, span_d = 2.45, 0.95, 36.0, 56.0
-        else:  # storm (> 10 mm/h)
-            speed, depth, base_d, span_d = 3.10, 1.0, 34.0, 60.0
+            speed, depth, base_d, span_d = 2.15, 0.92, 38.0, 48.0
+        elif band == "downpour":
+            speed, depth, base_d, span_d = 2.75, 0.98, 36.0, 56.0
+        else:  # storm (> 15 mm/h)
+            speed, depth, base_d, span_d = 3.25, 1.0, 34.0, 62.0
 
         l_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed), 2.1)
         r_pulse = math.pow(0.5 + 0.5 * math.sin(t * speed + 2.3), 2.1)

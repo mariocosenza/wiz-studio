@@ -1704,33 +1704,38 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Live Radar Precipitation Color Scale + Simulation Slider */}
+                {/* Live RainViewer Doppler Radar Card (Classic Windy Spectrum) */}
                 {(() => {
                   const isSimR = live?.weather.sim_radar_mmh !== null && live?.weather.sim_radar_mmh !== undefined;
                   const dispRain = isSimR ? live!.weather.sim_radar_mmh! : (live?.weather.rain ?? 0);
                   const sliderRain = isSimR ? live!.weather.sim_radar_mmh! : simRadar;
+                  const srcLabel =
+                    live?.weather.radar_source === "rainviewer" ? t("wx_radar_src_rv") : t("wx_radar_src_om");
                   const rBand =
                     dispRain <= 0.05
                       ? { key: "wx_radar_band_dry", cls: "border-slate-400/50 bg-slate-500/20 text-slate-200" }
                       : dispRain < 1.0
-                        ? { key: "wx_radar_band_light", cls: "border-cyan-400/60 bg-cyan-500/20 text-cyan-100" }
-                        : dispRain < 4.0
-                          ? { key: "wx_radar_band_moderate", cls: "border-blue-400/60 bg-blue-500/20 text-blue-100" }
-                          : dispRain <= 10.0
-                            ? { key: "wx_radar_band_heavy", cls: "border-violet-400/60 bg-violet-500/25 text-violet-100" }
-                            : { key: "wx_radar_band_storm", cls: "border-fuchsia-400/70 bg-fuchsia-600/25 text-fuchsia-100" };
+                        ? { key: "wx_radar_band_light", cls: "border-emerald-400/60 bg-emerald-500/20 text-emerald-100" }
+                        : dispRain < 3.5
+                          ? { key: "wx_radar_band_moderate", cls: "border-yellow-400/60 bg-yellow-500/20 text-yellow-100" }
+                          : dispRain < 8.0
+                            ? { key: "wx_radar_band_heavy", cls: "border-orange-400/60 bg-orange-500/20 text-orange-100" }
+                            : dispRain <= 15.0
+                              ? { key: "wx_radar_band_downpour", cls: "border-red-400/65 bg-red-500/25 text-red-100" }
+                              : { key: "wx_radar_band_storm", cls: "border-fuchsia-400/70 bg-fuchsia-600/25 text-fuchsia-100" };
                   const radarActive = live?.mode === "scene" && live.active_scene === "live_radar";
                   return (
                     <div className="glass-card flex flex-col gap-4 p-5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <h2 className="flex items-center gap-2 text-sm font-bold">
-                          <CloudRain className="h-4 w-4 text-cyan-400" />
+                          <CloudRain className="h-4 w-4 text-emerald-400" />
                           {t("wx_radar_title")}
                         </h2>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold ${rBand.cls}`}>
                             <CloudRain className="h-3.5 w-3.5" />
-                            {dispRain.toFixed(1)} mm/h • {t(rBand.key)}
+                            {!isSimR ? `${srcLabel} • ` : ""}
+                            {dispRain.toFixed(1)} mm/h {t(rBand.key)}
                             {isSimR && <span className="opacity-80">({t("wx_sim_badge")})</span>}
                           </span>
                           <button
@@ -1759,15 +1764,17 @@ export default function App() {
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-slate-300">{t("wx_radar_sim")}</span>
                           <strong className={
-                            sliderRain > 10.0
+                            sliderRain > 15.0
                               ? "text-fuchsia-300"
-                              : sliderRain >= 4.0
-                                ? "text-violet-300"
-                                : sliderRain >= 1.0
-                                  ? "text-sky-300"
-                                  : sliderRain > 0.05
-                                    ? "text-cyan-300"
-                                    : "text-slate-300"
+                              : sliderRain >= 8.0
+                                ? "text-red-300"
+                                : sliderRain >= 3.5
+                                  ? "text-orange-300"
+                                  : sliderRain >= 1.0
+                                    ? "text-yellow-300"
+                                    : sliderRain > 0.05
+                                      ? "text-emerald-300"
+                                      : "text-slate-300"
                           }>
                             {sliderRain.toFixed(1)} mm/h
                           </strong>
@@ -1776,7 +1783,7 @@ export default function App() {
                           className="mb-1 h-3 w-full rounded-full border border-white/15 shadow-inner"
                           style={{
                             background:
-                              "linear-gradient(90deg, #486298 0%, #486298 2%, #18B2D2 4%, #54E8F5 8%, #0A60D0 12%, #00C4E0 22%, #2030DC 26%, #762AEE 50%, #58109C 55%, #D21A62 100%)",
+                              "linear-gradient(90deg, #486298 0%, #486298 2%, #0D9488 5%, #10B981 10%, #84CC16 18%, #EAB308 28%, #D97706 38%, #F97316 50%, #B91C1C 62%, #EF4444 74%, #86198F 82%, #D946EF 100%)",
                           }}
                         />
                         <input
@@ -1794,19 +1801,22 @@ export default function App() {
                         />
                         <div className="flex flex-wrap gap-2 pt-1 text-[10px] font-semibold">
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-400/40 bg-slate-500/20 px-2.5 py-0.5 text-slate-200">
-                            <span className="h-2 w-2 rounded-full bg-[#486298]" />0.0 mm/h • {t("wx_radar_band_dry")}
+                            <span className="h-2 w-2 rounded-full bg-[#486298]" />0.0 • {t("wx_radar_band_dry")}
                           </span>
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-0.5 text-cyan-100">
-                            <span className="h-2 w-2 rounded-full bg-[#54E8F5]" />0.1–1.0 • {t("wx_radar_band_light")}
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-100">
+                            <span className="h-2 w-2 rounded-full bg-[#10B981]" />0.1–1.0 • {t("wx_radar_band_light")}
                           </span>
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-400/40 bg-blue-500/15 px-2.5 py-0.5 text-blue-100">
-                            <span className="h-2 w-2 rounded-full bg-[#0A60D0]" />1.0–4.0 • {t("wx_radar_band_moderate")}
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-yellow-400/40 bg-yellow-500/15 px-2.5 py-0.5 text-yellow-100">
+                            <span className="h-2 w-2 rounded-full bg-[#EAB308]" />1.0–3.5 • {t("wx_radar_band_moderate")}
                           </span>
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/40 bg-violet-500/20 px-2.5 py-0.5 text-violet-100">
-                            <span className="h-2 w-2 rounded-full bg-[#762AEE]" />4.0–10.0 • {t("wx_radar_band_heavy")}
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-400/40 bg-orange-500/15 px-2.5 py-0.5 text-orange-100">
+                            <span className="h-2 w-2 rounded-full bg-[#F97316]" />3.5–8.0 • {t("wx_radar_band_heavy")}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-red-400/45 bg-red-500/20 px-2.5 py-0.5 text-red-100">
+                            <span className="h-2 w-2 rounded-full bg-[#EF4444]" />8.0–15.0 • {t("wx_radar_band_downpour")}
                           </span>
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/50 bg-fuchsia-600/20 px-2.5 py-0.5 text-fuchsia-100">
-                            <span className="h-2 w-2 rounded-full bg-[#D21A62]" />&gt;10.0 • {t("wx_radar_band_storm")}
+                            <span className="h-2 w-2 rounded-full bg-[#D946EF]" />&gt;15.0 • {t("wx_radar_band_storm")}
                           </span>
                         </div>
                       </div>
