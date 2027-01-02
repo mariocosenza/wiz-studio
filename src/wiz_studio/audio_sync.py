@@ -120,6 +120,7 @@ class AudioSnapshot:
     harmonic_sustain: float = 0.0
     speech_confidence: float = 0.0
     genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | dialogue
+    is_silent: bool = False
 
 
 def list_audio_devices() -> list[str]:
@@ -174,6 +175,9 @@ class AudioSyncEngine:
     NUM_BANDS = 32
     FFT_SIZE = 2048
     AGC_WINDOW_S = 3.0
+    SILENCE_CLOSE_RMS = 0.003  # ≈ -50.5 dB (hard pre-AGC noise gate closes)
+    SILENCE_OPEN_RMS = 0.004  # ≈ -48.0 dB (gate re-opens on real audio)
+    SILENCE_RELEASE_S = 0.250  # 250ms release hysteresis before settling to silence
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -270,6 +274,9 @@ class AudioSyncEngine:
         self._target_genre_profile: dict[str, float] = dict(_GENRE_PROFILES["pop"])
         self._genre_fade_start_t: float = -10.0
         self._genre_fade_s: float = 0.750
+        # Pre-AGC silence noise gate state (starts silent so idle noise never triggers)
+        self._is_silent: bool = True
+        self._below_gate_since: float = 0.0
 
     def tap_tempo(self, now: float | None = None) -> float:
         """Record a manual Tap-Tempo beat and lock BPM cleanly within 60..190 BPM."""
@@ -703,9 +710,74 @@ class AudioSyncEngine:
 
         rms_l = float(np.sqrt(np.mean(sig_l * sig_l)) + 1e-9)
         rms_r = float(np.sqrt(np.mean(sig_r * sig_r)) + 1e-9)
-        rms_avg = 0.5 * (rms_l + rms_r)
+        raw_rms = 0.5 * (rms_l + rms_r)
         peak_now = max(float(np.max(np.abs(sig_l))), float(np.max(np.abs(sig_r))))
 
+        # ── Pre-AGC Hard Silence Noise Gate (rms < 0.003 / -50 dB, 250ms hysteresis) ──
+        if raw_rms >= self.SILENCE_OPEN_RMS:
+            self._is_silent = False
+            self._below_gate_since = 0.0
+        elif raw_rms < self.SILENCE_CLOSE_RMS:
+            if not self._is_silent:
+                if self._below_gate_since <= 0.0:
+                    self._below_gate_since = now
+                elif (now - self._below_gate_since) >= self.SILENCE_RELEASE_S:
+                    self._is_silent = True
+        else:
+            # Hysteresis band (-50 .. -48 dB): don't arm release prematurely
+            if not self._is_silent:
+                self._below_gate_since = 0.0
+
+        if self._is_silent:
+            # Freeze AGC peak tracking completely so silence never shrinks divisor!
+            self._smooth_l_bands *= 0.65
+            self._smooth_r_bands *= 0.65
+            self._beat_hold = 0.0
+            self._snare_hold = 0.0
+            self._speech_conf = 0.0
+            self._speech_energy_ema = 0.0
+            self._sub_sustain = 0.0
+            self._harmonic_sustain = 0.0
+            self._song_state = "silence"
+            # Calm steady low-glow resting color (12% dimming) with zero movement
+            rest_frame = apply_fixture_mode(
+                BulbFrame(self._cur_l_rgb, 12, self._cur_r_rgb, 12),
+                fixture_mode,
+                now,
+            )
+            return AudioSnapshot(
+                frame=rest_frame,
+                left_bands=self._smooth_l_bands.copy(),
+                right_bands=self._smooth_r_bands.copy(),
+                beat_active=False,
+                snare_active=False,
+                rms_left=rms_l,
+                rms_right=rms_r,
+                device_name=self._device_name,
+                agc_gain=self._agc_gain,
+                bpm=self._bpm,
+                bpm_confidence=self._bpm_confidence,
+                beat_phase=round(self._beat_phase, 3),
+                bar_beat=self._bar_beat,
+                song_state="silence",
+                drop_impact=False,
+                left_energy=0.0,
+                right_energy=0.0,
+                bass_energy=0.0,
+                snare_energy=0.0,
+                beat_hold=0.0,
+                kick_energy=0.0,
+                sub_sustain=0.0,
+                hihat_density=0.0,
+                melody_energy=0.0,
+                harmonic_ratio=0.0,
+                harmonic_sustain=0.0,
+                speech_confidence=0.0,
+                genre_tag=self._genre_tag,
+                is_silent=True,
+            )
+
+        rms_avg = raw_rms
         agc = self._update_agc(now, rms_avg, peak_now)
         eff_gain = agc * max(0.35, float(sensitivity)) * 0.65
 

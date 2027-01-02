@@ -2,7 +2,7 @@
 // Copyright (C) 2027 WiZ Studio Contributors
 
 import React from "react";
-import { Disc3, Flame, Guitar, Headphones, Mic, Music2, Radio, Sparkles, TrendingUp, Waves } from "lucide-react";
+import { Disc3, Flame, Guitar, Headphones, Mic, Music2, Radio, Sparkles, TrendingUp, VolumeX, Waves } from "lucide-react";
 import { callApi } from "../api";
 import { ToggleSwitch } from "./ToggleSwitch";
 import type { Lang, LiveState } from "../types";
@@ -15,6 +15,12 @@ interface Props {
 }
 
 const SONG_STATE_META: Record<string, { it: string; en: string; cls: string; icon: React.ReactNode }> = {
+  silence: {
+    it: "Silenzio / Standby",
+    en: "Silence / Standby",
+    cls: "bg-slate-800/75 text-slate-300 ring-1 ring-white/15",
+    icon: <VolumeX className="h-3.5 w-3.5" />,
+  },
   groove: {
     it: "Groove",
     en: "Groove",
@@ -96,7 +102,7 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
   const isIt = lang === "it";
   const bpm = Math.round(live?.bpm ?? 120);
   const barBeat = live?.bar_beat ?? 1;
-  const stKey = live?.song_state ?? "groove";
+  const stKey = live?.audio_silent ? "silence" : (live?.song_state ?? "groove");
   const stMeta = SONG_STATE_META[stKey] ?? SONG_STATE_META.groove;
   const gKey = live?.genre_tag ?? "pop";
   const gMeta = GENRE_META[gKey] ?? GENRE_META.pop;

@@ -199,11 +199,23 @@ class VideoAudioFusion:
         genre_tag: str = "pop",
         speech_confidence: float = 0.0,
         auto_genre: bool = True,
+        is_silent: bool = False,
         now: float | None = None,
     ) -> BulbFrame:
         now = time.monotonic() if now is None else now
         dt = max(0.005, min(0.25, now - self._last_t)) if self._last_t > 0.0 else 0.030
         self._last_t = now
+
+        # Silence fallback: pure steady Video Screen Sync with zero audio breathing or beat flicker
+        if is_silent:
+            self._env_l = 0.0
+            self._env_r = 0.0
+            self._flash_env = 0.0
+            if fixture_mode == "unified":
+                merged_rgb = blend_higher_chroma_rgb(screen_frame.left_rgb, screen_frame.right_rgb)
+                peak_d = max(screen_frame.left_dimming, screen_frame.right_dimming)
+                return BulbFrame(merged_rgb, peak_d, merged_rgb, peak_d)
+            return screen_frame
 
         # Nominal ceiling: Backlight Immersivo sits at 38% (or lower if user cap < 38)
         nom_cap = (
@@ -365,6 +377,7 @@ class StudioEngine:
         self._hihat_density = 0.0
         self._sub_sustain = 0.0
         self._harmonic_ratio = 0.0
+        self._audio_silent = True
         self._audio_err = ""
         self._audio_dev = "Standby"
         self._screen_ms = 0.0
@@ -696,6 +709,7 @@ class StudioEngine:
                 self._hihat_density = snap.hihat_density
                 self._sub_sustain = snap.sub_sustain
                 self._harmonic_ratio = snap.harmonic_ratio
+                self._audio_silent = bool(snap.is_silent)
                 self._audio_dev = snap.device_name
                 self._audio_err = self.audio_engine.error_message
             elif mode == "video_audio":
@@ -756,6 +770,7 @@ class StudioEngine:
                 self._hihat_density = asnap.hihat_density
                 self._sub_sustain = asnap.sub_sustain
                 self._harmonic_ratio = asnap.harmonic_ratio
+                self._audio_silent = bool(asnap.is_silent)
                 self._audio_dev = asnap.device_name
                 self._audio_err = self.audio_engine.error_message
                 if sf is not None:
@@ -780,6 +795,7 @@ class StudioEngine:
                         genre_tag=asnap.genre_tag,
                         speech_confidence=asnap.speech_confidence,
                         auto_genre=cfg.audio_auto_genre,
+                        is_silent=asnap.is_silent,
                         now=t,
                     )
                 else:
@@ -1052,6 +1068,7 @@ class StudioEngine:
                 "sub_sustain": round(self._sub_sustain, 3),
                 "harmonic_ratio": round(self._harmonic_ratio, 3),
                 "audio_auto_genre": self.cfg.audio_auto_genre,
+                "audio_silent": self._audio_silent,
                 "audio_dev": self._audio_dev,
                 "audio_err": self._audio_err,
                 "screen_ms": self._screen_ms,

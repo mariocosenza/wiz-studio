@@ -170,8 +170,9 @@ export interface LiveState {
   bpm_conf?: number;
   beat_phase?: number;
   bar_beat?: number;
-  song_state?: "breakdown" | "buildup" | "drop" | "rhythm_shift" | "groove";
+  song_state?: "silence" | "breakdown" | "buildup" | "drop" | "rhythm_shift" | "groove";
   drop_impact?: boolean;
+  audio_silent?: boolean;
   genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "dialogue";
   kick_energy?: number;
   snare_energy?: number;

@@ -123,7 +123,7 @@ def test_audio_agc_flux_and_palettes():
     t = np.linspace(0, 2048 / 48000, 2048, dtype=np.float32)
     eng._push_stereo(np.zeros_like(t), np.zeros_like(t))
     quiet = eng.analyze(mode="stereo_pan", palette="neon_club", punchiness=1.5)
-    assert 15 <= quiet.frame.left_dimming <= 25
+    assert quiet.is_silent is True and quiet.frame.left_dimming == 12
 
     # Warm up flux history with low energy, then inject a massive 70Hz bass drop
     low = 0.02 * np.sin(2 * np.pi * 70 * t).astype(np.float32)
@@ -1828,3 +1828,60 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     assert 0.0 <= snap.kick_energy <= 1.0
     assert 0.0 <= snap.speech_confidence <= 1.0
     assert 0.0 <= snap.harmonic_ratio <= 1.0
+
+
+def test_pre_agc_silence_noise_gate_and_hysteresis():
+    from wiz_studio.audio_sync import AudioSyncEngine
+    from wiz_studio.engine import VideoAudioFusion
+
+    eng = AudioSyncEngine()
+    eng._sample_rate = 48000
+    initial_agc = eng._agc_gain
+
+    # 1. Low-level WASAPI hardware noise (-60 dB, rms ~ 0.001 < 0.003) stays gated & freezes AGC
+    rng = np.random.default_rng(7)
+    noise = (rng.standard_normal(2048) * 0.001).astype(np.float32)
+    eng._push_stereo(noise, noise)
+    s0 = eng.analyze(allow_dialogue=True, now=1.0)
+    assert s0.is_silent is True
+    assert s0.song_state == "silence"
+    assert s0.frame.left_dimming == 12 and s0.frame.right_dimming == 12
+    assert s0.beat_active is False and s0.snare_active is False and s0.drop_impact is False
+    assert s0.kick_energy == 0.0 and s0.speech_confidence == 0.0 and s0.left_energy == 0.0
+    assert eng._agc_gain == initial_agc  # AGC completely frozen!
+
+    # 2. Real audio (> -48 dB, rms >= 0.004) opens gate immediately
+    t = np.linspace(0, 2048 / 48000, 2048, dtype=np.float32)
+    tone = 0.08 * np.sin(2.0 * np.pi * 100.0 * t).astype(np.float32)
+    eng._push_stereo(tone, tone)
+    s_on = eng.analyze(allow_dialogue=True, now=1.1)
+    assert s_on.is_silent is False
+
+    # 3. 250ms release hysteresis: 100ms pause keeps gate open; 300ms pause closes cleanly
+    eng._push_stereo(noise, noise)
+    s_arm = eng.analyze(allow_dialogue=True, now=1.2)
+    assert s_arm.is_silent is False
+    s_brief = eng.analyze(allow_dialogue=True, now=1.32)
+    assert s_brief.is_silent is False
+    s_closed = eng.analyze(allow_dialogue=True, now=1.50)
+    assert s_closed.is_silent is True
+    assert s_closed.song_state == "silence"
+    assert s_closed.frame.left_dimming == 12
+
+    # 4. In Video + Audio mode, silence returns pure steady Video Screen Sync unchanged
+    vaf = VideoAudioFusion()
+    sf = BulbFrame((0, 180, 255), 42, (255, 110, 20), 68)
+    out = vaf.fuse(
+        sf,
+        left_audio_energy=0.9,
+        right_audio_energy=0.9,
+        beat_active=True,
+        drop_impact=True,
+        balance=0.8,
+        beat_boost=0.65,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        is_silent=True,
+        now=2.0,
+    )
+    assert out == sf
