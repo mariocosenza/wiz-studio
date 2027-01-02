@@ -390,6 +390,7 @@ class AudioSyncEngine:
         melody_energy: float,
         speech_conf: float,
         kick_energy: float = 0.0,
+        snare_energy: float = 0.0,
         bpm_confidence: float = 0.0,
         sub_bass_ratio: float = 0.0,
         pause_ratio: float = 0.0,
@@ -399,6 +400,21 @@ class AudioSyncEngine:
         allow_dialogue: bool = True,
     ) -> str:
         """Classify live audio stream into lighting-actionable genre / content tag."""
+        # Zero-Drum Vocal Rule (video_audio only): clear voice with no kick/snare/808/hi-hats ignores fake syllable BPM
+        # Keep held singing notes (harmonic_sustain > 0.58) and heavy 808/hi-hat tracks routed to music genres
+        zero_drum_vocal = (
+            allow_dialogue
+            and (kick_energy < 0.12)
+            and (snare_energy < 0.12)
+            and (sub_sustain < 0.22)
+            and (sub_bass_ratio < 0.22)
+            and (hihat_density < 0.20)
+            and (melody_energy > 0.20)
+            and (harmonic_sustain <= 0.58)
+        )
+        if zero_drum_vocal and speech_conf >= 0.48:
+            return "dialogue"
+
         # Weighted speech-cadence score evaluated FIRST in video_audio mode (never in Sync Musica)
         # Disqualify strong sustained musical pitch (> 0.58) or locked high-bass beat grids
         if (
@@ -427,8 +443,8 @@ class AudioSyncEngine:
         return "pop"
 
     def _update_genre_hysteresis(self, candidate: str, now: float, dt: float) -> str:
-        """Sticky confidence accumulator + dwell timer (1.8s dialogue / 3.5s music) & 750ms fade."""
-        tau = 1.2 if candidate == "dialogue" else 4.0
+        """Sticky confidence accumulator + dwell timer (1.5s dialogue / 3.5s music) & 750ms fade."""
+        tau = 0.9 if candidate == "dialogue" else 4.0
         alpha = 1.0 - math.exp(-dt / tau)
         for k in _GENRE_PROFILES:
             target = 1.0 if k == candidate else 0.0
@@ -440,7 +456,7 @@ class AudioSyncEngine:
             self._candidate_since = now
 
         if top_genre != self._genre_tag:
-            required_dwell = 1.8 if top_genre == "dialogue" else 3.5
+            required_dwell = 1.5 if top_genre == "dialogue" else 3.5
             if (now - self._candidate_since) >= required_dwell:
                 self._prev_genre_profile = self._current_genre_profile(now)
                 self._target_genre_profile = dict(_GENRE_PROFILES[top_genre])
@@ -467,6 +483,9 @@ class AudioSyncEngine:
         harmonic_sustain: float = 0.0,
         rms_avg: float = 0.0,
         allow_dialogue: bool = True,
+        kick_energy: float = 0.0,
+        snare_energy: float = 0.0,
+        vocal_energy: float = 0.0,
         # Kept optional for backwards-compatible keyword callers
         speech_focus: float = 0.0,
         sub_bass_ratio: float = 0.0,
@@ -475,8 +494,10 @@ class AudioSyncEngine:
         pause_ratio: float = 0.0,
         air_ratio: float = 0.0,
     ) -> float:
-        """Weighted continuous speech-cadence score (0.0..1.0) for movie/YouTube dialogue.
+        """Weighted continuous speech-cadence score (0.0..1.0) for movie/YouTube/podcast dialogue.
 
+        - Zero-drum vocal rule (video_audio only): kick < 0.12 & snare < 0.12 & vocal > 0.20
+          ignores fake syllable-rate bpm_confidence and boosts score >= 0.75 directly.
         - +0.45: syllable modulation (3-6 Hz in 300 Hz - 3.2 kHz)
         - +0.30: vocal band dominance (> 2.8x sub-bass energy)
         - +0.25: lack of strong drum grid (bpm_confidence < 0.48)
@@ -491,12 +512,17 @@ class AudioSyncEngine:
         if v2s <= 0.0 and sub_bass_ratio > 0.0:
             v2s = max(0.0, (speech_focus / max(0.05, sub_bass_ratio)) * 0.5)
 
+        zero_drum_vocal = (
+            (kick_energy < 0.12) and (snare_energy < 0.12) and (vocal_energy > 0.20) and (harmonic_sustain <= 0.58)
+        )
         syl_term = 0.45 * max(0.0, min(1.0, float(syllable_mod)))
         dom_term = 0.30 if v2s > 2.8 else 0.30 * max(0.0, (v2s - 1.0) / 1.8)
-        grid_term = 0.25 if bpm_confidence < 0.48 else 0.0
-        sustain_penalty = -0.35 if harmonic_sustain > 0.58 else 0.0
-
-        return max(0.0, min(1.0, syl_term + dom_term + grid_term + sustain_penalty))
+        grid_term = 0.25 if (zero_drum_vocal or bpm_confidence < 0.48) else 0.0
+        sustain_penalty = -0.35 if (harmonic_sustain > 0.58 and not zero_drum_vocal) else 0.0
+        score = max(0.0, min(1.0, syl_term + dom_term + grid_term + sustain_penalty))
+        if zero_drum_vocal:
+            return max(0.75, score)
+        return score
 
     @property
     def is_running(self) -> bool:
@@ -995,8 +1021,15 @@ class AudioSyncEngine:
             harmonic_sustain=self._harmonic_sustain,
             rms_avg=rms_avg,
             allow_dialogue=eff_allow_dialogue,
+            kick_energy=kick_e,
+            snare_energy=snare_e,
+            vocal_energy=melody_e,
         )
-        self._speech_conf = self._speech_conf * 0.80 + raw_speech * 0.20
+        zero_drum_now = eff_allow_dialogue and (kick_e < 0.12) and (snare_e < 0.12) and (melody_e > 0.20)
+        if zero_drum_now:
+            self._speech_conf = self._speech_conf * 0.55 + raw_speech * 0.45
+        else:
+            self._speech_conf = self._speech_conf * 0.80 + raw_speech * 0.20
 
         # Weighted multi-band percussive onset curve (0.65 * kick_onset + 0.35 * snare_onset)
         onset_strength = 0.65 * kick_flux + 0.35 * snare_flux
@@ -1029,6 +1062,7 @@ class AudioSyncEngine:
                 melody_energy=melody_e,
                 speech_conf=self._speech_conf,
                 kick_energy=kick_e,
+                snare_energy=snare_e,
                 bpm_confidence=self._bpm_confidence,
                 sub_bass_ratio=sub_bass_ratio,
                 pause_ratio=pause_ratio,

@@ -1664,20 +1664,67 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         == 0.0
     )
 
-    # 5) Dialogue dwell >= 1.8s triggers dialogue cleanly and cross-fades over 750ms
+    # 5) Dialogue dwell >= 1.5s triggers dialogue cleanly and cross-fades over 750ms
     ed = AudioSyncEngine()
     ed.set_mode("video_audio")
     assert ed.mode == "video_audio"
     ed._genre_tag = "pop"
     td = 10.0
-    for _ in range(12):  # 1.2s < 1.8s dwell
+    for _ in range(10):  # 1.0s < 1.5s dwell
         ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
         td += 0.1
     assert ed._genre_tag == "pop"
-    for _ in range(25):  # well past 1.8s dwell
+    for _ in range(20):  # past 1.5s dwell
         ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
         td += 0.1
     assert ed._genre_tag == "dialogue"
+
+    # Zero-drum vocal rule (podcast: kick=0%, snare=0%, vocal=75%, fake 104 BPM lock)
+    s_pod = AudioSyncEngine._compute_raw_speech_confidence(
+        syllable_mod=0.35,
+        vocal_to_sub_ratio=4.0,
+        bpm_confidence=0.82,  # fake syllable-rate lock MUST be ignored!
+        harmonic_sustain=0.30,
+        rms_avg=0.05,
+        allow_dialogue=True,
+        kick_energy=0.0,
+        snare_energy=0.0,
+        vocal_energy=0.75,
+    )
+    assert s_pod >= 0.75
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=104,
+            centroid_hz=1200,
+            bt_ratio=0.5,
+            perc_ratio=0.05,
+            harmonic_ratio=0.35,
+            sub_sustain=0.0,
+            hihat_density=0.0,
+            melody_energy=0.75,
+            speech_conf=s_pod,
+            kick_energy=0.0,
+            snare_energy=0.0,
+            bpm_confidence=0.82,
+            allow_dialogue=True,
+        )
+        == "dialogue"
+    )
+    # Same acapella signal in pure Sync Musica mode (allow_dialogue=False) stays strictly non-dialogue
+    assert (
+        AudioSyncEngine._compute_raw_speech_confidence(
+            syllable_mod=0.35,
+            vocal_to_sub_ratio=4.0,
+            bpm_confidence=0.82,
+            harmonic_sustain=0.30,
+            rms_avg=0.05,
+            allow_dialogue=False,
+            kick_energy=0.0,
+            snare_energy=0.0,
+            vocal_energy=0.75,
+        )
+        == 0.0
+    )
 
     # Switching back to Sync Musica immediately clears dialogue state & disables it
     ed.set_mode("music")
