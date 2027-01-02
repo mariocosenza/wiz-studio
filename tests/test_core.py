@@ -1532,7 +1532,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     from wiz_studio.audio_sync import AudioSyncEngine
     from wiz_studio.engine import VideoAudioFusion
 
-    # 1. Genre classifier cleanly separates all 6 lighting styles
+    # 1. Genre classifier cleanly separates all 6 lighting styles (with strict speech gates)
     assert (
         AudioSyncEngine._classify_genre(
             bpm=120,
@@ -1544,9 +1544,104 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             hihat_density=0.0,
             melody_energy=0.5,
             speech_conf=0.72,
+            sub_bass_ratio=0.05,
+            bpm_confidence=0.10,
+            pause_ratio=0.25,
+            hihat_energy=0.04,
         )
         == "dialogue"
     )
+    # Rap/music with strong speech_conf MUST be disqualified from dialogue when bass/beat/hi-hats exist
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=88,
+            centroid_hz=1200,
+            bt_ratio=1.6,
+            perc_ratio=0.35,
+            harmonic_ratio=0.28,
+            sub_sustain=0.35,
+            hihat_density=0.25,
+            melody_energy=0.45,
+            speech_conf=0.85,
+            sub_bass_ratio=0.28,
+            bpm_confidence=0.65,
+            pause_ratio=0.02,
+            hihat_energy=0.22,
+        )
+        == "hiphop"
+    )
+    # Strict _compute_raw_speech_confidence disqualifies dialogue on any music cue
+    assert (
+        AudioSyncEngine._compute_raw_speech_confidence(
+            speech_focus=0.95,
+            syllable_mod=0.90,
+            sub_bass_ratio=0.22,
+            bpm_confidence=0.10,
+            hihat_energy=0.05,
+            hihat_density=0.05,
+            pause_ratio=0.30,
+            rms_avg=0.05,
+        )
+        < 0.50
+    )
+    assert (
+        AudioSyncEngine._compute_raw_speech_confidence(
+            speech_focus=0.95,
+            syllable_mod=0.90,
+            sub_bass_ratio=0.05,
+            bpm_confidence=0.55,
+            hihat_energy=0.05,
+            hihat_density=0.05,
+            pause_ratio=0.30,
+            rms_avg=0.05,
+        )
+        < 0.50
+    )
+    assert (
+        AudioSyncEngine._compute_raw_speech_confidence(
+            speech_focus=0.95,
+            syllable_mod=0.90,
+            sub_bass_ratio=0.05,
+            bpm_confidence=0.10,
+            hihat_energy=0.05,
+            hihat_density=0.05,
+            pause_ratio=0.05,
+            rms_avg=0.05,
+        )
+        < 0.50
+    )
+    # Half-time Trap (148 BPM with 808 + hi-hats) classifies cleanly as hiphop
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=148,
+            centroid_hz=1450,
+            bt_ratio=1.7,
+            perc_ratio=0.38,
+            harmonic_ratio=0.22,
+            sub_sustain=0.40,
+            hihat_density=0.42,
+            melody_energy=0.22,
+            speech_conf=0.10,
+        )
+        == "hiphop"
+    )
+    # Sticky hysteresis dwell (3.5s music / 5.0s dialogue) + 750ms cross-fade
+    eh = AudioSyncEngine()
+    eh._genre_tag = "pop"
+    t = 10.0
+    for _ in range(15):  # ~1.5s: MUST NOT flip yet
+        eh._update_genre_hysteresis("hiphop", now=t, dt=0.1)
+        t += 0.1
+    assert eh._genre_tag == "pop"
+    for _ in range(60):  # push well past 4s accumulator + 3.5s dwell
+        eh._update_genre_hysteresis("hiphop", now=t, dt=0.1)
+        t += 0.1
+    assert eh._genre_tag == "hiphop"
+    p_mid = eh._current_genre_profile(eh._genre_fade_start_t + 0.375)
+    p_end = eh._current_genre_profile(eh._genre_fade_start_t + 0.80)
+    assert abs(p_mid["react_gain"] - 1.05) < 0.02
+    assert p_end["react_gain"] == 1.10
+
     assert (
         AudioSyncEngine._classify_genre(
             bpm=88,
