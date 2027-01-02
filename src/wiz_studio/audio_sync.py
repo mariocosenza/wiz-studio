@@ -119,6 +119,7 @@ class AudioSnapshot:
     harmonic_ratio: float = 0.0
     harmonic_sustain: float = 0.0
     speech_confidence: float = 0.0
+    stereo_width: float = 0.0
     genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | dialogue
     is_silent: bool = False
 
@@ -189,7 +190,7 @@ class AudioSyncEngine:
         self._ring_l = np.zeros(self.FFT_SIZE, dtype=np.float32)
         self._ring_r = np.zeros(self.FFT_SIZE, dtype=np.float32)
         self._window = np.hanning(self.FFT_SIZE).astype(np.float32)
-        self._band_edges = np.geomspace(28.0, 16000.0, self.NUM_BANDS + 1)
+        self._band_edges = np.geomspace(20.0, 16000.0, 17)  # 16 log bands/side (32 stereo total)
 
         # Rolling 3-second AGC peak/RMS tracker
         self._rms_window: deque[tuple[float, float]] = deque()
@@ -253,7 +254,9 @@ class AudioSyncEngine:
         self._prev_mag_mid: np.ndarray | None = None
         self._prev_mag_sustain: np.ndarray | None = None
         self._prev_sustain_peaks: np.ndarray | None = None
+        self._sustain_buf: deque[tuple[float, np.ndarray, np.ndarray]] = deque(maxlen=40)
         self._harmonic_sustain: float = 0.0
+        self._stereo_width: float = 0.0
         self._kick_flux_hist: deque[float] = deque(maxlen=40)
         self._hihat_times: deque[float] = deque(maxlen=80)
         self._sub_sustain: float = 0.0
@@ -825,28 +828,49 @@ class AudioSyncEngine:
         spec_r = np.abs(rfft(sig_r * self._window)) / (self.FFT_SIZE * 0.25)
         freqs = rfftfreq(self.FFT_SIZE, 1.0 / max(8000, sr))
 
-        # 32-band logarithmic spectrum for visualizer
+        # 16-band logarithmic pooling per side (20 Hz -> 16 kHz) in perceptual dB + +3 dB/oct tilt
         raw_l = np.zeros(self.NUM_BANDS, dtype=np.float32)
         raw_r = np.zeros(self.NUM_BANDS, dtype=np.float32)
-        for i in range(self.NUM_BANDS):
-            mask = (freqs >= self._band_edges[i]) & (freqs < self._band_edges[i + 1])
+        n_vis = 16
+        for i in range(n_vis):
+            f_lo = float(self._band_edges[i])
+            f_hi = float(self._band_edges[i + 1])
+            f_c = math.sqrt(f_lo * f_hi)
+            mask = (freqs >= f_lo) & (freqs < f_hi)
             if np.any(mask):
-                raw_l[i] = float(np.mean(spec_l[mask]))
-                raw_r[i] = float(np.mean(spec_r[mask]))
-
-        raw_l = np.clip(np.power(raw_l * eff_gain * 1.45, 0.72), 0.0, 1.0)
-        raw_r = np.clip(np.power(raw_r * eff_gain * 1.45, 0.72), 0.0, 1.0)
+                bl = spec_l[mask]
+                br = spec_r[mask]
+                mag_l = 0.5 * float(np.sqrt(np.mean(bl * bl))) + 0.5 * float(np.max(bl))
+                mag_r = 0.5 * float(np.sqrt(np.mean(br * br))) + 0.5 * float(np.max(br))
+            else:
+                # Nearest bin fallback so ultra-low sub bands (< 23.4 Hz) are never dead zeros
+                nearest = int(np.argmin(np.abs(freqs - f_c)))
+                mag_l = float(spec_l[nearest])
+                mag_r = float(spec_r[nearest])
+            # Gentle +3 dB/octave pink-noise compensation relative to 100 Hz
+            tilt_db = max(-4.0, min(18.0, 3.0 * math.log2(max(20.0, f_c) / 100.0)))
+            db_l = 20.0 * math.log10(max(1e-7, mag_l * eff_gain)) + tilt_db
+            db_r = 20.0 * math.log10(max(1e-7, mag_r * eff_gain)) + tilt_db
+            # Map perceptual [-65 dB .. -6 dB] -> [0.0 .. 1.0]
+            nl = max(0.0, min(1.0, (db_l + 65.0) / 59.0))
+            nr = max(0.0, min(1.0, (db_r + 65.0) / 59.0))
+            raw_l[2 * i] = raw_l[2 * i + 1] = nl
+            raw_r[2 * i] = raw_r[2 * i + 1] = nr
 
         self._smooth_l_bands = np.where(
             raw_l > self._smooth_l_bands,
-            self._smooth_l_bands * 0.22 + raw_l * 0.78,
-            self._smooth_l_bands * 0.72 + raw_l * 0.28,
+            self._smooth_l_bands * 0.25 + raw_l * 0.75,
+            self._smooth_l_bands * 0.78 + raw_l * 0.22,
         )
         self._smooth_r_bands = np.where(
             raw_r > self._smooth_r_bands,
-            self._smooth_r_bands * 0.22 + raw_r * 0.78,
-            self._smooth_r_bands * 0.72 + raw_r * 0.28,
+            self._smooth_r_bands * 0.25 + raw_r * 0.75,
+            self._smooth_r_bands * 0.78 + raw_r * 0.22,
         )
+
+        # Normalized stereo width: centered mono podcast ≈ 0.0..0.10, wide orchestral/piano > 0.18
+        sw_raw = float(np.mean(np.abs(sig_l - sig_r)) / (np.mean(np.abs(sig_l) + np.abs(sig_r)) + 1e-6))
+        self._stereo_width = self._stereo_width * 0.80 + max(0.0, min(1.0, sw_raw)) * 0.20
 
         # ── Harmonic-Percussive & Instrument Band Separation ──────────────────
         mono = 0.5 * (spec_l + spec_r)
@@ -950,25 +974,28 @@ class AudioSyncEngine:
             raw_harm = 0.0
         self._harmonic_ema = self._harmonic_ema * 0.85 + raw_harm * 0.15
 
-        # Harmonic note-sustain check (180 Hz - 2.5 kHz spectral peak continuity: singing vs choppy speech)
+        # Harmonic note-sustain check (180 Hz - 2.5 kHz compared across ~120ms to separate held chords from choppy speech)
         sustain_mask = (freqs >= 180.0) & (freqs <= 2500.0)
         mag_sustain = mono[sustain_mask] * eff_gain
         raw_sustain = 0.0
         if mag_sustain.size >= 4 and rms_avg >= 0.0008:
             top_k = min(3, mag_sustain.size)
             cur_peaks = np.argpartition(mag_sustain, -top_k)[-top_k:]
-            if self._prev_mag_sustain is not None and self._prev_mag_sustain.shape == mag_sustain.shape:
-                denom = float(np.linalg.norm(mag_sustain) * np.linalg.norm(self._prev_mag_sustain)) + 1e-8
-                cos_sim = max(0.0, min(1.0, float(np.dot(mag_sustain, self._prev_mag_sustain) / denom)))
-                peak_match = 0.0
-                if self._prev_sustain_peaks is not None:
-                    matched = sum(
-                        1 for cp in cur_peaks if any(abs(int(cp) - int(pp)) <= 1 for pp in self._prev_sustain_peaks)
-                    )
-                    peak_match = matched / float(top_k)
+            # Find a prior frame >= 120ms old so overlapping FFT windows don't fake sustain on speech
+            ref_frame = None
+            for ts_f, m_f, p_f in self._sustain_buf:
+                if (now - ts_f) >= 0.12:
+                    ref_frame = (m_f, p_f)
+            if ref_frame is not None and ref_frame[0].shape == mag_sustain.shape:
+                prev_m, prev_p = ref_frame
+                denom = float(np.linalg.norm(mag_sustain) * np.linalg.norm(prev_m)) + 1e-8
+                cos_sim = max(0.0, min(1.0, float(np.dot(mag_sustain, prev_m) / denom)))
+                matched = sum(1 for cp in cur_peaks if any(abs(int(cp) - int(pp)) <= 1 for pp in prev_p))
+                peak_match = matched / float(top_k)
                 raw_sustain = 0.55 * cos_sim + 0.45 * peak_match
-            self._prev_mag_sustain = mag_sustain.copy()
-            self._prev_sustain_peaks = cur_peaks.copy()
+            self._sustain_buf.append((now, mag_sustain.copy(), cur_peaks.copy()))
+            while self._sustain_buf and (now - self._sustain_buf[0][0]) > 1.0:
+                self._sustain_buf.popleft()
         self._harmonic_sustain = self._harmonic_sustain * 0.78 + raw_sustain * 0.22
 
         # Track 5s rolling RMS window to measure genuine silent pauses (< -38 dB)
@@ -1054,13 +1081,20 @@ class AudioSyncEngine:
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
             vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
             eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
-            # Direct unconditional override for zero-drum speech (video_audio mode only):
-            # When clear voice is present without kick/snare, force speech_score >= 85%,
-            # clear fake syllable-rate BPM lock, and select "dialogue" candidate directly.
-            if eff_allow_dialogue and eff_vocal_e > 0.12 and kick_e < 0.15 and snare_e < 0.15:
-                self._speech_conf = max(self._speech_conf, 0.85)
-                self._bpm_confidence = 0.0
-                raw_genre = "dialogue"
+            # Classical / Orchestral / Piano vs Spoken Dialogue when drums are absent:
+            # Wide stereo (> 0.18) OR sustained harmonic chords (>= 0.42) -> Classica / Ambient ("lofi"),
+            # NEVER Dialogo / Voce! Centered, choppy speech in video_audio -> Dialogo / Voce (>= 85%).
+            is_classical_like = (self._stereo_width > 0.18) or (self._harmonic_sustain >= 0.42)
+            if eff_vocal_e > 0.12 and kick_e < 0.15 and snare_e < 0.15:
+                if is_classical_like:
+                    self._speech_conf = self._speech_conf * 0.65
+                    raw_genre = "lofi"
+                elif eff_allow_dialogue:
+                    self._speech_conf = max(self._speech_conf, 0.85)
+                    self._bpm_confidence = 0.0
+                    raw_genre = "dialogue"
+                else:
+                    raw_genre = "lofi"
             else:
                 raw_genre = self._classify_genre(
                     bpm=self._bpm,
@@ -1369,5 +1403,6 @@ class AudioSyncEngine:
             harmonic_ratio=round(self._harmonic_ema if rms_avg >= 0.0005 else 0.0, 4),
             harmonic_sustain=round(self._harmonic_sustain if rms_avg >= 0.0005 else 0.0, 4),
             speech_confidence=round(self._speech_conf if rms_avg >= 0.0005 else 0.0, 4),
+            stereo_width=round(self._stereo_width if rms_avg >= 0.0005 else 0.0, 4),
             genre_tag=self._genre_tag,
         )

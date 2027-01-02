@@ -1899,33 +1899,66 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     assert eng.scale_bpm(0.5) == 60.0
     assert eng.scale_bpm(4.0) == 190.0
     snap = eng.analyze(auto_genre=True, now=5.0)
-    # End-to-end analyze() frame test: zero-drum podcast in video_audio forces speech_conf >= 0.85,
-    # clears fake BPM lock (bpm_confidence == 0.0), and locks genre_tag == "dialogue" after dwell.
+    # End-to-end analyze() frame test:
+    # A) Centered, choppy zero-drum podcast in video_audio -> speech_conf >= 0.85 & "dialogue"
     ep = AudioSyncEngine()
     ep.set_mode("video_audio")
     ep._sample_rate = 48000
     ep._bpm = 181.0
     ep._bpm_confidence = 0.85
     t_pod = np.linspace(0, 2048 / 48000, 2048, dtype=np.float32)
-    voice_sig = (0.08 * np.sin(2.0 * np.pi * 650.0 * t_pod) + 0.05 * np.sin(2.0 * np.pi * 1400.0 * t_pod)).astype(
-        np.float32
-    )
     ts_p = 20.0
-    for _ in range(30):
-        ep._push_stereo(voice_sig, voice_sig)
+    for idx in range(30):
+        # Choppy formant pitches shifting every frame (unlike sustained musical chords)
+        f1 = 380.0 + (idx % 5) * 210.0
+        f2 = 1250.0 + ((idx * 3) % 7) * 180.0
+        amp = 0.08 if idx % 3 != 0 else 0.03
+        voice_sig = (amp * np.sin(2.0 * np.pi * f1 * t_pod) + amp * 0.6 * np.sin(2.0 * np.pi * f2 * t_pod)).astype(
+            np.float32
+        )
+        ep._push_stereo(voice_sig, voice_sig)  # centered mono (stereo_width == 0.0)
         snap_p = ep.analyze(now=ts_p)
         ts_p += 0.1
     assert snap_p.speech_confidence >= 0.85
     assert snap_p.bpm_confidence == 0.0
     assert snap_p.genre_tag == "dialogue"
 
-    # Same signal in pure Sync Musica mode MUST NEVER trigger dialogue
+    # B) Wide-stereo sustained classical/piano chord in video_audio -> Classica/Ambient ("lofi"), NEVER dialogue!
+    ec = AudioSyncEngine()
+    ec.set_mode("video_audio")
+    ec._sample_rate = 48000
+    chord_l = (0.08 * np.sin(2.0 * np.pi * 440.0 * t_pod) + 0.06 * np.sin(2.0 * np.pi * 554.37 * t_pod)).astype(
+        np.float32
+    )
+    chord_r = (0.07 * np.sin(2.0 * np.pi * 659.25 * t_pod) + 0.06 * np.sin(2.0 * np.pi * 880.0 * t_pod)).astype(
+        np.float32
+    )
+    ts_c = 20.0
+    for _ in range(90):  # ~9s clears sticky 4s accumulator + 3.5s dwell
+        ec._push_stereo(chord_l, chord_r)
+        snap_c = ec.analyze(now=ts_c)
+        ts_c += 0.1
+    assert snap_c.stereo_width > 0.18
+    assert snap_c.genre_tag == "lofi"
+    assert snap_c.genre_tag != "dialogue"
+
+    # C) Broadband signal lights up multiple log-dB bands (not just 1 single spike!)
+    rng_sp = np.random.default_rng(12)
+    broad = (rng_sp.standard_normal(2048) * 0.05).astype(np.float32)
+    ec._push_stereo(broad, broad)
+    snap_sp = ec.analyze(now=ts_c)
+    active_bars = int(np.sum(snap_sp.left_bands > 0.25))
+    assert active_bars >= 16  # Rich balanced wave across the spectrum!
+
+    # Same choppy signal in pure Sync Musica mode MUST NEVER trigger dialogue
     em = AudioSyncEngine()
     em.set_mode("music")
     em._sample_rate = 48000
     ts_m = 20.0
-    for _ in range(30):
-        em._push_stereo(voice_sig, voice_sig)
+    for idx in range(30):
+        f1 = 380.0 + (idx % 5) * 210.0
+        vs = (0.08 * np.sin(2.0 * np.pi * f1 * t_pod)).astype(np.float32)
+        em._push_stereo(vs, vs)
         snap_m = em.analyze(now=ts_m)
         ts_m += 0.1
     assert snap_m.genre_tag != "dialogue"
