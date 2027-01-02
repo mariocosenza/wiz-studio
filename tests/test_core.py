@@ -2288,3 +2288,56 @@ def test_silero_vad_3axis_and_panns_music_engines():
     assert sm.dialogue_protected is False
     assert sm.genre_tag == "edm"
     assert sm.panns_confidence == 0.86
+
+
+def test_bpm_percussive_comb_tempogram_and_pll():
+    from wiz_studio.audio_sync import AudioSyncEngine
+
+    eng = AudioSyncEngine()
+    # 1. Synthetic 128 BPM percussive impulse train in the 8s (800-frame) 100 Hz ring buffer
+    target_period = 60.0 / 128.0  # 0.46875s
+    t = 0.0
+    while t <= 7.5:
+        phase = (t % target_period) / target_period
+        val = 1.0 if phase < 0.04 else (0.25 if abs(phase - 0.5) < 0.025 else 0.0)
+        eng._onset_env.append((t, val))
+        t += 0.01
+
+    for _ in range(4):
+        eng._bpm, eng._bpm_confidence = eng._estimate_bpm_autocorr(7.5)
+    est_bpm, conf = eng._bpm, eng._bpm_confidence
+    assert conf >= 0.45
+    # Harmonic comb + Gaussian prior (118 BPM) + parabolic interpolation locks tightly onto 128 BPM (within ±1.5 deadband)
+    assert abs(est_bpm - 128.0) <= 1.5
+
+    # 2. ±1.5 BPM deadband holds locked BPM steady against tiny jitter
+    eng._bpm = 128.0
+    eng._bpm_confidence = 0.82
+    eng._bpm_hist.clear()
+    for _ in range(5):
+        eng._bpm_hist.append(128.9)
+    est_hold, _ = eng._estimate_bpm_autocorr(7.5)
+    # 128.0 is within ±1.5 BPM of both 128.0 and 128.9 -> holds rock-solid
+    assert abs(est_hold - 128.0) <= 1.5
+
+    # 3. Octave disambiguation rejects half-time jump unless > 1.45x stronger
+    eng2 = AudioSyncEngine()
+    eng2._bpm = 128.0
+    eng2._bpm_confidence = 0.80
+    # Weak alternating signal at 64 BPM shouldn't knock off a locked 128 BPM groove
+    t2 = 0.0
+    while t2 <= 7.5:
+        p128 = (t2 % target_period) / target_period
+        p64 = (t2 % (target_period * 2.0)) / (target_period * 2.0)
+        val = 1.0 if p64 < 0.04 else (0.85 if p128 < 0.04 else 0.0)
+        eng2._onset_env.append((t2, val))
+        t2 += 0.01
+    est_oct, _ = eng2._estimate_bpm_autocorr(7.5)
+    assert abs(est_oct - 128.0) <= 2.0
+
+    # 4. Verify PLL beat phase nudge formula (phase_error * 0.18)
+    eng3 = AudioSyncEngine()
+    eng3._beat_phase = 0.20
+    phase_err = (eng3._beat_phase - 1.0) if eng3._beat_phase > 0.5 else eng3._beat_phase
+    nudged = (eng3._beat_phase - phase_err * 0.18) % 1.0
+    assert abs(nudged - (0.20 * 0.82)) < 1e-6

@@ -287,8 +287,12 @@ class AudioSyncEngine:
         self._prev_r_dim = 15.0
         self.error_message = ""
 
-        # Real-Time Autocorrelation + Comb-Filter BPM Detector (8s onset envelope @ 100 Hz)
-        self._onset_env: deque[tuple[float, float]] = deque(maxlen=1200)
+        # Real-Time Harmonic Comb-Filter BPM Detector (8s / 800-frame onset envelope @ 100 Hz)
+        self._onset_env: deque[tuple[float, float]] = deque(maxlen=800)
+        self._onset_local_win: deque[tuple[float, float]] = deque(maxlen=120)
+        self._bpm_hist: deque[float] = deque(maxlen=5)
+        self._prev_log_kick_bpm: np.ndarray | None = None
+        self._prev_log_snare_bpm: np.ndarray | None = None
         self._bpm: float = 120.0
         self._bpm_confidence: float = 0.0
         self._last_bpm_est_t: float = 0.0
@@ -373,7 +377,7 @@ class AudioSyncEngine:
         return self._bpm
 
     def _estimate_bpm_autocorr(self, now: float) -> tuple[float, float]:
-        """Multi-band tempogram autocorrelation + comb-filter BPM estimation (60..190 BPM)."""
+        """Harmonic comb-filter tempogram (65..185 BPM @ 0.5 BPM) with Gaussian prior & parabolic peak."""
         cutoff = now - 8.0
         while self._onset_env and self._onset_env[0][0] < cutoff:
             self._onset_env.popleft()
@@ -386,62 +390,114 @@ class AudioSyncEngine:
         if span < 2.2:
             return self._bpm, self._bpm_confidence
 
-        # Resample weighted percussive onset envelope onto uniform 100 Hz (10ms) grid
-        n_grid = min(800, max(200, int(round(span * 100.0))))
+        # Resample onto uniform 100 Hz (10ms) grid (max 800 frames = 8.0s)
+        n_grid = min(800, max(220, int(round(span * 100.0))))
         grid_t = np.linspace(ts[0], ts[-1], n_grid)
-        env = np.interp(grid_t, ts, vs)
+        env_raw = np.interp(grid_t, ts, vs)
+
+        # Local adaptive mean subtraction (0.35s = 35 frames) + soft peak-picking
+        k_win = 35
+        if n_grid > k_win:
+            pad = k_win // 2
+            padded = np.pad(env_raw, pad, mode="edge")
+            csum = np.cumsum(np.insert(padded, 0, 0.0))
+            local_mean = (csum[k_win:] - csum[:-k_win])[:n_grid] / float(k_win)
+            env_hp = np.maximum(0.0, env_raw - local_mean)
+        else:
+            env_hp = np.maximum(0.0, env_raw - float(np.mean(env_raw)))
+
+        # Emphasize rhythmic transient peaks while suppressing flat inter-beat leakage
+        e_std = float(np.std(env_hp))
+        if e_std > 1e-6:
+            thresh = float(np.mean(env_hp)) + 0.35 * e_std
+            peaks = np.zeros_like(env_hp)
+            if n_grid >= 3:
+                is_local_max = (env_hp[1:-1] >= env_hp[:-2]) & (env_hp[1:-1] >= env_hp[2:])
+                peaks[1:-1] = np.where(is_local_max & (env_hp[1:-1] >= thresh), env_hp[1:-1], 0.0)
+            env = np.where(peaks > 0.0, peaks, env_hp * 0.15)
+            # Gentle 3-frame kernel (~30ms) handles drummer micro-timing & fractional lag alignment
+            if n_grid >= 3:
+                env = np.convolve(env, np.array([0.25, 0.5, 0.25], dtype=np.float64), mode="same")
+        else:
+            env = env_hp
+
         env = env - float(np.mean(env))
         energy = float(np.dot(env, env))
         if energy < 1e-6:
             return self._bpm, self._bpm_confidence
 
         acf = np.correlate(env, env, mode="full")[n_grid - 1 :] / energy
-        best_bpm = self._bpm
-        best_score = -1.0
-        cur_score = 0.0
 
-        for bpm_i in range(60, 191):
-            lag = int(round(6000.0 / bpm_i))
-            if lag <= 0 or lag >= n_grid - 2:
+        def _acf_interp(lag_f: float) -> float:
+            if lag_f < 1.0 or lag_f >= n_grid - 1.0:
+                return 0.0
+            i0 = int(lag_f)
+            frac = lag_f - i0
+            return float(acf[i0] * (1.0 - frac) + acf[i0 + 1] * frac)
+
+        # Evaluate 65.0 .. 185.0 BPM at 0.5 BPM resolution (241 candidates)
+        bpms = np.arange(65.0, 185.01, 0.5, dtype=np.float64)
+        scores = np.zeros(bpms.size, dtype=np.float64)
+        for idx, bpm_c in enumerate(bpms):
+            t_lag = 6000.0 / float(bpm_c)
+            if t_lag <= 1.0 or t_lag >= n_grid - 2.0:
                 continue
-            s = float(acf[lag])
-            if 2 * lag < n_grid - 1:
-                s = 0.65 * s + 0.25 * float(acf[2 * lag])
-            else:
-                s = 0.80 * s
-            if lag // 2 >= 2:
-                s += 0.10 * float(acf[lag // 2])
-            # Octave disambiguation: prefer natural 90-150 BPM dance/rock pulse unless strongly outweighed
-            if 90 <= bpm_i <= 150:
-                prior = 1.0
-            else:
-                dist = min(abs(bpm_i - 90), abs(bpm_i - 150))
-                prior = max(0.72, math.exp(-0.5 * (dist / 42.0) ** 2))
-            score = s * (0.78 + 0.22 * prior)
-            if abs(bpm_i - self._bpm) <= 2:
-                cur_score = max(cur_score, score)
-            if score > best_score:
-                best_score = score
-                best_bpm = float(bpm_i)
+            # Harmonic comb autocorrelation: sum T, 2T, and 3T
+            comb = 0.55 * _acf_interp(t_lag)
+            w_sum = 0.55
+            if 2.0 * t_lag < n_grid - 1.0:
+                comb += 0.30 * _acf_interp(2.0 * t_lag)
+                w_sum += 0.30
+            if 3.0 * t_lag < n_grid - 1.0:
+                comb += 0.15 * _acf_interp(3.0 * t_lag)
+                w_sum += 0.15
+            s = comb / w_sum
+            if 0.5 * t_lag >= 2.0:
+                s += 0.06 * _acf_interp(0.5 * t_lag)
+            # Gentle Gaussian perceptual tempo prior centered at 118 BPM (sigma = 36 BPM)
+            prior = math.exp(-0.5 * ((float(bpm_c) - 118.0) / 36.0) ** 2)
+            scores[idx] = s * (0.72 + 0.28 * prior)
+
+        best_idx = int(np.argmax(scores))
+        best_score = float(scores[best_idx])
+        best_bpm = float(bpms[best_idx])
+
+        # Parabolic interpolation around peak for sub-0.2 BPM fractional precision
+        if 0 < best_idx < bpms.size - 1:
+            y0, y1, y2 = float(scores[best_idx - 1]), best_score, float(scores[best_idx + 1])
+            denom = y0 - 2.0 * y1 + y2
+            if abs(denom) > 1e-8:
+                delta = max(-0.5, min(0.5, 0.5 * (y0 - y2) / denom))
+                best_bpm = best_bpm + delta * 0.5
+
+        cur_mask = np.abs(bpms - self._bpm) <= 2.5
+        cur_score = float(np.max(scores[cur_mask])) if np.any(cur_mask) else 0.0
 
         conf = max(0.0, min(1.0, best_score * 1.45))
         if conf < 0.12:
             return self._bpm, round(max(0.0, self._bpm_confidence * 0.96), 2)
 
-        # Octave-error stabilizer: avoid hopping between half/double unless strongly confirmed
+        # Octave disambiguation: only jump half/double when 2x/0.5x score is > 1.45x stronger
         ratio = best_bpm / max(1.0, self._bpm)
         is_octave = abs(ratio - 2.0) < 0.09 or abs(ratio - 0.5) < 0.05
-        if is_octave and self._bpm_confidence > 0.35 and best_score < max(cur_score, 0.2) * 1.48:
+        if is_octave and self._bpm_confidence > 0.35 and best_score <= max(cur_score, 0.18) * 1.45:
             return self._bpm, round(self._bpm_confidence, 2)
 
         if self._bpm_confidence > 0.30 and abs(best_bpm - self._bpm) / max(1.0, self._bpm) > 0.08 and not is_octave:
             self._fast_relock_until = now + 1.2
             self._shift_until = now + 2.0
 
-        alpha = 0.55 if now < self._fast_relock_until else (0.18 + 0.22 * conf)
-        new_bpm = self._bpm * (1.0 - alpha) + best_bpm * alpha
+        # Adaptive median + EMA filter with ±1.5 BPM jitter deadband once locked
+        self._bpm_hist.append(best_bpm)
+        med_bpm = float(np.median(self._bpm_hist))
+        in_fast = now < self._fast_relock_until
+        if self._bpm_confidence >= 0.45 and not in_fast and abs(med_bpm - self._bpm) <= 1.5:
+            new_bpm = self._bpm
+        else:
+            alpha = 0.55 if in_fast else (0.20 + 0.22 * conf)
+            new_bpm = self._bpm * (1.0 - alpha) + med_bpm * alpha
         new_conf = self._bpm_confidence * 0.65 + conf * 0.35
-        return round(max(60.0, min(190.0, new_bpm)), 1), round(max(0.0, min(1.0, new_conf)), 2)
+        return round(max(65.0, min(185.0, new_bpm)), 1), round(max(0.0, min(1.0, new_conf)), 2)
 
     @staticmethod
     def _classify_genre(
@@ -1164,8 +1220,27 @@ class AudioSyncEngine:
         else:
             self._speech_conf = self._speech_conf * 0.80 + raw_speech * 0.20
 
-        # Weighted multi-band percussive onset curve (0.65 * kick_onset + 0.35 * snare_onset)
-        onset_strength = 0.65 * kick_flux + 0.35 * snare_flux
+        # Half-wave rectified log-spectral flux onset envelope (strictly percussive bands):
+        # - Kick transient band (35-110 Hz, weight 0.65) ignores long 808 sub-bass sustain
+        # - Snare / Hi-Hat band (1.8-7.5 kHz, weight 0.35) captures beats 2 & 4 + subdivisions
+        bpm_kick_mask = (freqs >= 35.0) & (freqs <= 110.0)
+        bpm_snare_mask = (freqs >= 1800.0) & (freqs <= 7500.0)
+        log_k = np.log1p(12.0 * (mono[bpm_kick_mask] * eff_gain)) if np.any(bpm_kick_mask) else np.zeros(0)
+        log_s = np.log1p(12.0 * (mono[bpm_snare_mask] * eff_gain)) if np.any(bpm_snare_mask) else np.zeros(0)
+        k_log_flux = _pos_flux(log_k, self._prev_log_kick_bpm) if log_k.size else 0.0
+        s_log_flux = _pos_flux(log_s, self._prev_log_snare_bpm) if log_s.size else 0.0
+        if log_k.size:
+            self._prev_log_kick_bpm = log_k.copy()
+        if log_s.size:
+            self._prev_log_snare_bpm = log_s.copy()
+
+        raw_onset = 0.65 * k_log_flux + 0.35 * s_log_flux
+        self._onset_local_win.append((now, raw_onset))
+        loc_cutoff = now - 0.35
+        while self._onset_local_win and self._onset_local_win[0][0] < loc_cutoff:
+            self._onset_local_win.popleft()
+        loc_mean = sum(v for _, v in self._onset_local_win) / max(1, len(self._onset_local_win))
+        onset_strength = max(0.0, raw_onset - loc_mean)
         self._onset_env.append((now, onset_strength))
         if beat_active or snare_active:
             self._onset_times.append(now)
@@ -1392,17 +1467,15 @@ class AudioSyncEngine:
         else:
             self._song_state = "groove"
 
-        # Latency-compensated predictive beat clock (4/4 bar counter, 60..190 BPM)
+        # Phase-Locked Loop (PLL) Beat Clock & Wi-Fi latency look-ahead (4/4 bar counter)
         beat_period_s = 60.0 / max(60.0, min(190.0, self._bpm))
         lead_phase = max(0.0, min(0.35, (max(0.0, float(lead_delay_ms)) / 1000.0) / beat_period_s))
         prev_phase = self._beat_phase
         self._beat_phase = (self._beat_phase + dt / beat_period_s) % 1.0
-        if beat_active and self._bpm_confidence > 0.35:
-            # Gentle phase-lock pull toward real onset peak
-            if self._beat_phase > 0.5:
-                self._beat_phase = self._beat_phase * 0.45 + 1.0 * 0.55
-            else:
-                self._beat_phase = self._beat_phase * 0.45
+        if (kick_onset or snare_active) and self._bpm_confidence > 0.30:
+            # Gentle PLL correction (phase_error * 0.18) locks oscillator to real kick/snare hits
+            phase_error = (self._beat_phase - 1.0) if self._beat_phase > 0.5 else self._beat_phase
+            self._beat_phase = (self._beat_phase - phase_error * 0.18) % 1.0
 
         eff_prev = (prev_phase + lead_phase) % 1.0
         eff_now = (self._beat_phase + lead_phase) % 1.0
