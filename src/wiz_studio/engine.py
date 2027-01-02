@@ -655,6 +655,7 @@ class StudioEngine:
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
                     auto_genre=cfg.audio_auto_genre,
+                    allow_dialogue=False,
                 )
                 if cfg.backlight_immersivo:
                     # Gentle cinema breathing envelope (12%-38%, ±8% swell max)
@@ -734,6 +735,7 @@ class StudioEngine:
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
                     auto_genre=cfg.audio_auto_genre,
+                    allow_dialogue=True,
                 )
                 self._left_bands = np.round(asnap.left_bands, 3).tolist()
                 self._right_bands = np.round(asnap.right_bands, 3).tolist()

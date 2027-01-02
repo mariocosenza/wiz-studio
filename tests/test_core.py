@@ -1532,7 +1532,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     from wiz_studio.audio_sync import AudioSyncEngine
     from wiz_studio.engine import VideoAudioFusion
 
-    # 1. Genre classifier cleanly separates all 6 lighting styles (with strict speech gates)
+    # 1. Genre classifier cleanly separates all 6 lighting styles (with strict speech & sustain gates)
     assert (
         AudioSyncEngine._classify_genre(
             bpm=120,
@@ -1548,8 +1548,55 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             bpm_confidence=0.10,
             pause_ratio=0.25,
             hihat_energy=0.04,
+            harmonic_sustain=0.18,
+            air_ratio=0.06,
+            allow_dialogue=True,
         )
         == "dialogue"
+    )
+    # In pure Sync Musica mode (allow_dialogue=False), dialogue is NEVER emitted (soft vocals -> lofi/pop)
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=100,
+            centroid_hz=1200,
+            bt_ratio=0.6,
+            perc_ratio=0.15,
+            harmonic_ratio=0.3,
+            sub_sustain=0.08,
+            hihat_density=0.0,
+            melody_energy=0.5,
+            speech_conf=0.90,
+            sub_bass_ratio=0.05,
+            bpm_confidence=0.10,
+            pause_ratio=0.25,
+            hihat_energy=0.04,
+            harmonic_sustain=0.55,
+            air_ratio=0.06,
+            allow_dialogue=False,
+        )
+        == "lofi"
+    )
+    # Held vocal notes (harmonic_sustain >= 0.35) MUST disqualify dialogue even in video_audio mode
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=100,
+            centroid_hz=1200,
+            bt_ratio=0.6,
+            perc_ratio=0.15,
+            harmonic_ratio=0.3,
+            sub_sustain=0.08,
+            hihat_density=0.0,
+            melody_energy=0.5,
+            speech_conf=0.90,
+            sub_bass_ratio=0.05,
+            bpm_confidence=0.10,
+            pause_ratio=0.25,
+            hihat_energy=0.04,
+            harmonic_sustain=0.62,
+            air_ratio=0.06,
+            allow_dialogue=True,
+        )
+        == "lofi"
     )
     # Rap/music with strong speech_conf MUST be disqualified from dialogue when bass/beat/hi-hats exist
     assert (

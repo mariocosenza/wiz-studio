@@ -117,6 +117,7 @@ class AudioSnapshot:
     hihat_density: float = 0.0
     melody_energy: float = 0.0
     harmonic_ratio: float = 0.0
+    harmonic_sustain: float = 0.0
     speech_confidence: float = 0.0
     genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | dialogue
 
@@ -245,6 +246,9 @@ class AudioSyncEngine:
         self._prev_mag_kick: np.ndarray | None = None
         self._prev_mag_hihat: np.ndarray | None = None
         self._prev_mag_mid: np.ndarray | None = None
+        self._prev_mag_sustain: np.ndarray | None = None
+        self._prev_sustain_peaks: np.ndarray | None = None
+        self._harmonic_sustain: float = 0.0
         self._kick_flux_hist: deque[float] = deque(maxlen=40)
         self._hihat_times: deque[float] = deque(maxlen=80)
         self._sub_sustain: float = 0.0
@@ -257,7 +261,7 @@ class AudioSyncEngine:
         self._perc_hist: deque[float] = deque(maxlen=60)
         self._centroid_hist: deque[float] = deque(maxlen=60)
         self._bt_ratio_hist: deque[float] = deque(maxlen=60)
-        self._rms_hist_3s: deque[tuple[float, float]] = deque(maxlen=240)
+        self._rms_hist_5s: deque[tuple[float, float]] = deque(maxlen=400)
         # Sticky genre hysteresis (~4s exp accumulator + dwell timer) & 750ms cross-fade
         self._genre_scores: dict[str, float] = {k: (1.0 if k == "pop" else 0.0) for k in _GENRE_PROFILES}
         self._candidate_genre: str = "pop"
@@ -382,16 +386,22 @@ class AudioSyncEngine:
         sub_bass_ratio: float = 0.0,
         pause_ratio: float = 0.0,
         hihat_energy: float = 0.0,
+        harmonic_sustain: float = 0.0,
+        air_ratio: float = 0.0,
+        allow_dialogue: bool = True,
     ) -> str:
         """Classify live audio stream into lighting-actionable genre / content tag."""
-        # Strict spoken-dialogue gate: ANY bass/beat grid/hi-hats or lack of pauses disqualifies dialogue
+        # Strict spoken-dialogue gate (ONLY in video_audio mode; singing disqualified by harmonic_sustain)
         is_pure_speech = (
-            speech_conf >= 0.50
-            and sub_bass_ratio < 0.18
-            and bpm_confidence < 0.35
+            allow_dialogue
+            and speech_conf >= 0.50
+            and harmonic_sustain < 0.35
+            and sub_bass_ratio < 0.14
+            and bpm_confidence < 0.30
+            and air_ratio < 0.14
             and hihat_energy < 0.16
             and hihat_density < 0.20
-            and pause_ratio >= 0.15
+            and pause_ratio >= 0.20
         )
         if is_pure_speech:
             return "dialogue"
@@ -403,7 +413,8 @@ class AudioSyncEngine:
         if is_hh_tempo and has_808_or_kick and has_rap_texture:
             return "hiphop"
 
-        if perc_ratio < 0.20 and harmonic_ratio >= 0.48:
+        # Soft vocal tracks / held notes route cleanly to Lo-Fi / Ambient or Pop / Indie
+        if perc_ratio < 0.20 and (harmonic_ratio >= 0.48 or harmonic_sustain >= 0.45):
             return "lofi"
         if 116.0 <= bpm <= 148.0 and (bt_ratio >= 1.15 or sub_sustain >= 0.26) and perc_ratio >= 0.24:
             return "edm"
@@ -453,20 +464,27 @@ class AudioSyncEngine:
         hihat_density: float,
         pause_ratio: float,
         rms_avg: float,
+        harmonic_sustain: float = 0.0,
+        air_ratio: float = 0.0,
+        allow_dialogue: bool = True,
     ) -> float:
-        """Compute speech confidence strictly gated against music, beats, 808 bass, and hi-hats."""
-        if rms_avg < 0.0008:
+        """Compute speech confidence strictly gated against music, singing, beats, 808 bass & air treble."""
+        if not allow_dialogue or rms_avg < 0.0008:
             return 0.0
         base = speech_focus * (0.45 + 0.55 * syllable_mod)
-        # Hard music & beat disqualifiers (never exceed 0.5 when any music feature is present)
-        if sub_bass_ratio >= 0.18:
+        # Hard singing & music disqualifiers (never exceed 0.5)
+        if harmonic_sustain >= 0.35:
+            return min(base, 0.22)
+        if sub_bass_ratio >= 0.14:
             return min(base, 0.20)
-        if bpm_confidence >= 0.35:
+        if bpm_confidence >= 0.30:
             return min(base, 0.20)
+        if air_ratio >= 0.14:
+            return min(base, 0.24)
         if hihat_energy >= 0.16 or hihat_density >= 0.20:
             return min(base, 0.25)
-        if pause_ratio < 0.15:
-            return min(base, 0.32)
+        if pause_ratio < 0.20:
+            return min(base, 0.30)
         return max(0.0, min(1.0, base))
 
     @property
@@ -669,6 +687,7 @@ class AudioSyncEngine:
         drop_sensitivity: float = 0.70,
         lead_delay_ms: float = 0.0,
         auto_genre: bool = True,
+        allow_dialogue: bool = False,
         now: float | None = None,
     ) -> AudioSnapshot:
         now = time.monotonic() if now is None else now
@@ -816,20 +835,43 @@ class AudioSyncEngine:
             raw_harm = 0.0
         self._harmonic_ema = self._harmonic_ema * 0.85 + raw_harm * 0.15
 
-        # Track 3s rolling RMS window to measure genuine inter-sentence pauses (< -35 dB)
-        self._rms_hist_3s.append((now, rms_avg))
-        while self._rms_hist_3s and self._rms_hist_3s[0][0] < now - 3.0:
-            self._rms_hist_3s.popleft()
-        peak_3s = max((v for _, v in self._rms_hist_3s), default=0.01)
-        gap_thresh = max(0.0178, peak_3s * 0.018) if peak_3s >= 0.05 else 0.0025
-        quiet_cnt = sum(1 for _, v in self._rms_hist_3s if v < gap_thresh)
-        pause_ratio = quiet_cnt / max(1, len(self._rms_hist_3s))
+        # Harmonic note-sustain check (180 Hz - 2.5 kHz spectral peak continuity: singing vs choppy speech)
+        sustain_mask = (freqs >= 180.0) & (freqs <= 2500.0)
+        mag_sustain = mono[sustain_mask] * eff_gain
+        raw_sustain = 0.0
+        if mag_sustain.size >= 4 and rms_avg >= 0.0008:
+            top_k = min(3, mag_sustain.size)
+            cur_peaks = np.argpartition(mag_sustain, -top_k)[-top_k:]
+            if self._prev_mag_sustain is not None and self._prev_mag_sustain.shape == mag_sustain.shape:
+                denom = float(np.linalg.norm(mag_sustain) * np.linalg.norm(self._prev_mag_sustain)) + 1e-8
+                cos_sim = max(0.0, min(1.0, float(np.dot(mag_sustain, self._prev_mag_sustain) / denom)))
+                peak_match = 0.0
+                if self._prev_sustain_peaks is not None:
+                    matched = sum(
+                        1 for cp in cur_peaks if any(abs(int(cp) - int(pp)) <= 1 for pp in self._prev_sustain_peaks)
+                    )
+                    peak_match = matched / float(top_k)
+                raw_sustain = 0.55 * cos_sim + 0.45 * peak_match
+            self._prev_mag_sustain = mag_sustain.copy()
+            self._prev_sustain_peaks = cur_peaks.copy()
+        self._harmonic_sustain = self._harmonic_sustain * 0.78 + raw_sustain * 0.22
 
-        # Sub-bass share (28-115 Hz) of total spectral energy
+        # Track 5s rolling RMS window to measure genuine silent pauses (< -38 dB)
+        self._rms_hist_5s.append((now, rms_avg))
+        while self._rms_hist_5s and self._rms_hist_5s[0][0] < now - 5.0:
+            self._rms_hist_5s.popleft()
+        peak_5s = max((v for _, v in self._rms_hist_5s), default=0.01)
+        gap_thresh = max(0.0126, peak_5s * 0.0126) if peak_5s >= 0.04 else 0.0020
+        quiet_cnt = sum(1 for _, v in self._rms_hist_5s if v < gap_thresh)
+        pause_ratio = quiet_cnt / max(1, len(self._rms_hist_5s))
+
+        # Sub-bass (28-115 Hz) & upper air/treble (> 4 kHz) shares of total spectral energy
         total_spec_e = float(np.sum(mono * eff_gain)) + 1e-6
         sub_bass_ratio = float(np.sum(mag_kick)) / total_spec_e
+        air_mask = freqs > 4000.0
+        air_ratio = float(np.sum(mono[air_mask] * eff_gain)) / total_spec_e if np.any(air_mask) else 0.0
 
-        # Spoken Dialogue Detector (voice/mid gain reduced by 35%)
+        # Spoken Dialogue Detector (ONLY enabled in video_audio mode; voice/mid gain reduced by 35%)
         speech_e = float(np.mean(mono[speech_mask] * eff_gain)) if np.any(speech_mask) else 0.0
         full_e = float(np.mean(mono * eff_gain)) + 1e-6
         speech_focus = max(0.0, min(1.0, (speech_e / full_e) / 2.2))
@@ -864,6 +906,9 @@ class AudioSyncEngine:
             hihat_density=hihat_density,
             pause_ratio=pause_ratio,
             rms_avg=rms_avg,
+            harmonic_sustain=self._harmonic_sustain,
+            air_ratio=air_ratio,
+            allow_dialogue=allow_dialogue,
         )
         self._speech_conf = self._speech_conf * 0.86 + raw_speech * 0.14
 
@@ -902,6 +947,9 @@ class AudioSyncEngine:
                 sub_bass_ratio=sub_bass_ratio,
                 pause_ratio=pause_ratio,
                 hihat_energy=hihat_e,
+                harmonic_sustain=self._harmonic_sustain,
+                air_ratio=air_ratio,
+                allow_dialogue=allow_dialogue,
             )
             self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
 
@@ -1188,6 +1236,7 @@ class AudioSyncEngine:
             hihat_density=round(hihat_density if rms_avg >= 0.0005 else 0.0, 4),
             melody_energy=round(melody_e if rms_avg >= 0.0005 else 0.0, 4),
             harmonic_ratio=round(self._harmonic_ema if rms_avg >= 0.0005 else 0.0, 4),
+            harmonic_sustain=round(self._harmonic_sustain if rms_avg >= 0.0005 else 0.0, 4),
             speech_confidence=round(self._speech_conf if rms_avg >= 0.0005 else 0.0, 4),
             genre_tag=self._genre_tag,
         )
