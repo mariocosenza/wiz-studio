@@ -1664,18 +1664,46 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         == 0.0
     )
 
-    # 5) Dialogue dwell >= 2.2s triggers dialogue cleanly and cross-fades over 750ms
+    # 5) Dialogue dwell >= 1.8s triggers dialogue cleanly and cross-fades over 750ms
     ed = AudioSyncEngine()
+    ed.set_mode("video_audio")
+    assert ed.mode == "video_audio"
     ed._genre_tag = "pop"
     td = 10.0
-    for _ in range(15):  # 1.5s < 2.2s dwell
+    for _ in range(12):  # 1.2s < 1.8s dwell
         ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
         td += 0.1
     assert ed._genre_tag == "pop"
-    for _ in range(30):  # well past 2.2s dwell
+    for _ in range(25):  # well past 1.8s dwell
         ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
         td += 0.1
     assert ed._genre_tag == "dialogue"
+
+    # Switching back to Sync Musica immediately clears dialogue state & disables it
+    ed.set_mode("music")
+    assert ed.mode == "music"
+    assert ed._genre_tag != "dialogue"
+    assert ed._speech_conf == 0.0
+
+    # Prioritizes dialogue when speech_conf >= 0.48 even over mid-range vocal energy
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=100,
+            centroid_hz=1200,
+            bt_ratio=0.7,
+            perc_ratio=0.15,
+            harmonic_ratio=0.55,
+            sub_sustain=0.05,
+            hihat_density=0.0,
+            melody_energy=0.45,
+            speech_conf=0.48,
+            harmonic_sustain=0.30,
+            bpm_confidence=0.20,
+            sub_bass_ratio=0.08,
+            allow_dialogue=True,
+        )
+        == "dialogue"
+    )
     # Half-time Trap (148 BPM with 808 + hi-hats) classifies cleanly as hiphop
     assert (
         AudioSyncEngine._classify_genre(

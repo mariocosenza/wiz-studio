@@ -183,6 +183,7 @@ class AudioSyncEngine:
         self._lock = threading.Lock()
         self._running = False
         self._thread: threading.Thread | None = None
+        self.mode: str = "music"  # "music" | "video_audio"
         self._device_name = "Stopped"
         self._sample_rate = 48000
         self._ring_l = np.zeros(self.FFT_SIZE, dtype=np.float32)
@@ -398,11 +399,11 @@ class AudioSyncEngine:
         allow_dialogue: bool = True,
     ) -> str:
         """Classify live audio stream into lighting-actionable genre / content tag."""
-        # Weighted speech-cadence score trigger (ONLY in video_audio mode; never in Sync Musica)
+        # Weighted speech-cadence score evaluated FIRST in video_audio mode (never in Sync Musica)
         # Disqualify strong sustained musical pitch (> 0.58) or locked high-bass beat grids
         if (
             allow_dialogue
-            and speech_conf >= 0.55
+            and speech_conf >= 0.48
             and harmonic_sustain <= 0.58
             and bpm_confidence < 0.48
             and sub_bass_ratio < 0.25
@@ -426,8 +427,8 @@ class AudioSyncEngine:
         return "pop"
 
     def _update_genre_hysteresis(self, candidate: str, now: float, dt: float) -> str:
-        """Sticky confidence accumulator + dwell timer (2.2s dialogue / 3.5s music) & 750ms fade."""
-        tau = 1.6 if candidate == "dialogue" else 4.0
+        """Sticky confidence accumulator + dwell timer (1.8s dialogue / 3.5s music) & 750ms fade."""
+        tau = 1.2 if candidate == "dialogue" else 4.0
         alpha = 1.0 - math.exp(-dt / tau)
         for k in _GENRE_PROFILES:
             target = 1.0 if k == candidate else 0.0
@@ -439,7 +440,7 @@ class AudioSyncEngine:
             self._candidate_since = now
 
         if top_genre != self._genre_tag:
-            required_dwell = 2.2 if top_genre == "dialogue" else 3.5
+            required_dwell = 1.8 if top_genre == "dialogue" else 3.5
             if (now - self._candidate_since) >= required_dwell:
                 self._prev_genre_profile = self._current_genre_profile(now)
                 self._target_genre_profile = dict(_GENRE_PROFILES[top_genre])
@@ -505,7 +506,19 @@ class AudioSyncEngine:
     def device_name(self) -> str:
         return self._device_name
 
-    def start(self, preferred_device: str = "") -> None:
+    def set_mode(self, mode: str) -> None:
+        """Explicitly set DSP context mode ('music' or 'video_audio')."""
+        norm = "video_audio" if mode == "video_audio" else "music"
+        self.mode = norm
+        if norm != "video_audio" and self._genre_tag == "dialogue":
+            self._genre_tag = "pop"
+            self._genre_scores["dialogue"] = 0.0
+            self._genre_scores["pop"] = max(self._genre_scores.get("pop", 0.0), 0.7)
+            self._speech_conf = 0.0
+
+    def start(self, preferred_device: str = "", *, mode: str | None = None) -> None:
+        if mode is not None:
+            self.set_mode(mode)
         if self._running:
             return
         self.error_message = ""
@@ -697,9 +710,10 @@ class AudioSyncEngine:
         drop_sensitivity: float = 0.70,
         lead_delay_ms: float = 0.0,
         auto_genre: bool = True,
-        allow_dialogue: bool = False,
+        allow_dialogue: bool | None = None,
         now: float | None = None,
     ) -> AudioSnapshot:
+        eff_allow_dialogue = (self.mode == "video_audio") if allow_dialogue is None else bool(allow_dialogue)
         now = time.monotonic() if now is None else now
         dt = max(0.005, min(0.25, now - self._last_analyze_t)) if self._last_analyze_t > 0 else 0.03
         self._last_analyze_t = now
@@ -980,7 +994,7 @@ class AudioSyncEngine:
             bpm_confidence=self._bpm_confidence,
             harmonic_sustain=self._harmonic_sustain,
             rms_avg=rms_avg,
-            allow_dialogue=allow_dialogue,
+            allow_dialogue=eff_allow_dialogue,
         )
         self._speech_conf = self._speech_conf * 0.80 + raw_speech * 0.20
 
@@ -1021,7 +1035,7 @@ class AudioSyncEngine:
                 hihat_energy=hihat_e,
                 harmonic_sustain=self._harmonic_sustain,
                 air_ratio=air_ratio,
-                allow_dialogue=allow_dialogue,
+                allow_dialogue=eff_allow_dialogue,
             )
             self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
 
@@ -1150,7 +1164,7 @@ class AudioSyncEngine:
             snare_e = 0.0
 
         # Mode mapping with instrument-aware Drums & Melody split + Auto-Genre styling
-        if auto_genre and self._genre_tag == "dialogue" and self._speech_conf >= 0.58:
+        if auto_genre and self._genre_tag == "dialogue" and self._speech_conf >= 0.48:
             # Calm flicker-free warm syllable-synced vocal breath (±12%)
             syl_mod = (self._speech_energy_ema - 0.35) * 24.0
             warm_l = lerp_rgb_oklab((255, 196, 128), (255, 224, 178), max(0.0, min(1.0, self._speech_energy_ema)))

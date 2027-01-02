@@ -261,7 +261,7 @@ class VideoAudioFusion:
                 self._flash_env = 0.0
 
         # Quiet vocals / Breakdown OR spoken Dialogue -> gentle flicker-free breath
-        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.55:
+        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.48:
             # Warm syllable-synced vocal breath (±12% around calm midtone — zero nightclub strobing!)
             mid_base = max(24.0, min(62.0, nom_cap * 0.58))
             syl_delta = ((0.5 * (self._env_l + self._env_r)) - 0.35) * (0.24 * mid_base)
@@ -749,7 +749,7 @@ class StudioEngine:
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
                     auto_genre=cfg.audio_auto_genre,
-                    allow_dialogue=True,
+                    allow_dialogue=(self.audio_engine.mode == "video_audio"),
                 )
                 self._left_bands = np.round(asnap.left_bands, 3).tolist()
                 self._right_bands = np.round(asnap.right_bands, 3).tolist()
@@ -1069,6 +1069,7 @@ class StudioEngine:
                 "harmonic_ratio": round(self._harmonic_ratio, 3),
                 "audio_auto_genre": self.cfg.audio_auto_genre,
                 "audio_silent": self._audio_silent,
+                "audio_sync_mode": self.audio_engine.mode,
                 "audio_dev": self._audio_dev,
                 "audio_err": self._audio_err,
                 "screen_ms": self._screen_ms,
@@ -1234,11 +1235,18 @@ class StudioEngine:
                 self._beat = False
                 self._snare = False
             self._mode = mode
+            # Explicitly sync audio_engine.mode ('video_audio' vs 'music') before starting/continuing
+            if mode == "video_audio":
+                self.audio_engine.set_mode("video_audio")
+                self.va_fusion.reset()
+            elif mode == "audio":
+                self.audio_engine.set_mode("music")
             # Parallel startup: video_audio starts WASAPI audio WITHOUT canceling screen_engine
             if needs_audio and not self.audio_engine.is_running:
-                self.audio_engine.start(self.cfg.audio_device_name)
-            if mode == "video_audio":
-                self.va_fusion.reset()
+                self.audio_engine.start(
+                    self.cfg.audio_device_name,
+                    mode=("video_audio" if mode == "video_audio" else "music"),
+                )
             if mode in ("screen", "video_audio"):
                 # Pre-warm capture backend label right away so UI reflects active dual-capture
                 if self._screen_backend == "standby":
