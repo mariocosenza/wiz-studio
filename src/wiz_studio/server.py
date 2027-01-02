@@ -44,6 +44,7 @@ _ALLOWED_METHODS = {
     "set_screen_options",
     "refresh_webcams",
     "set_audio_options",
+    "set_hide_media_title",
     "set_video_audio_balance",
     "activate_scene",
     "set_scene_options",

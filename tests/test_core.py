@@ -2023,3 +2023,92 @@ def test_pre_agc_silence_noise_gate_and_hysteresis():
         now=2.0,
     )
     assert out == sf
+
+
+def test_audio_classifier_gsmtc_yamnet_and_rolling_spectrum():
+    from wiz_studio.audio_classifier import (
+        YAMNET_MODEL_PATH,
+        YAMNET_WINDOW_SAMPLES,
+        MediaSessionSnapshot,
+        YamnetClassifier,
+        YamnetResult,
+        classify_from_metadata,
+        resample_to_16k,
+    )
+    from wiz_studio.audio_sync import AudioSyncEngine
+    from wiz_studio.server import _ALLOWED_METHODS
+
+    # 1. Layer 1 GSMTC metadata classification
+    assert (
+        classify_from_metadata("Symphony No. 5 in C minor", "Ludwig van Beethoven", allow_dialogue=False) == "classical"
+    )
+    assert classify_from_metadata("Time", "Hans Zimmer", "Inception", allow_dialogue=True) == "classical"
+    assert classify_from_metadata("Tech Podcast Ep. 42", "Studio", allow_dialogue=False) is None
+    assert classify_from_metadata("Tech Podcast Ep. 42", "Studio", allow_dialogue=True) == "dialogue"
+    assert classify_from_metadata("Midnight City", "M83", allow_dialogue=True) is None
+
+    # 2. Resampling 48 kHz -> 16 kHz mono float32
+    src = np.sin(np.linspace(0, 20.0 * np.pi, 4800, dtype=np.float32))
+    out16 = resample_to_16k(src, 48000)
+    assert out16.dtype == np.float32 and out16.size == 1600
+    assert resample_to_16k(src, 16000).size == 4800
+
+    # 3. Layer 2 YAMNet ONNX local inference (if model file is present)
+    if YAMNET_MODEL_PATH.exists():
+        yc = YamnetClassifier(auto_download=False)
+        assert yc._load_sync() is True
+        t16 = np.linspace(0, YAMNET_WINDOW_SAMPLES / 16000.0, YAMNET_WINDOW_SAMPLES, dtype=np.float32)
+        wav = 0.25 * np.sin(2.0 * np.pi * 440.0 * t16).astype(np.float32)
+        res = yc.classify_waveform(wav, allow_dialogue=True)
+        assert res.source == "yamnet"
+        assert 0.0 <= res.music_prob <= 1.0 and 0.0 <= res.speech_prob <= 1.0
+        assert res.probs is not None and "classical" in res.probs and "dialogue" in res.probs
+
+    # 4. Rolling 3s peak RMS spectrum scaling works visibly even at quiet 0.006 RMS
+    es = AudioSyncEngine()
+    es._sample_rate = 48000
+    rng = np.random.default_rng(99)
+    quiet_broad = (rng.standard_normal(2048) * 0.006).astype(np.float32)
+    for idx in range(6):
+        es._push_stereo(quiet_broad, quiet_broad)
+        snap_q = es.analyze(now=50.0 + idx * 0.05)
+    assert not snap_q.is_silent
+    assert int(np.sum(snap_q.left_bands > 0.35)) >= 16
+    assert int(np.sum(snap_q.right_bands > 0.35)) >= 16
+
+    # 5. Two-layer fusion: GSMTC + YAMNet override & dialogue restriction
+    ef = AudioSyncEngine()
+    ef._sample_rate = 48000
+    ef.media_reader.get_snapshot = lambda: MediaSessionSnapshot(  # type: ignore[method-assign]
+        title="Nocturne Op. 9 No. 2", artist="Chopin", status="Playing"
+    )
+    ef._yamnet_res = YamnetResult(
+        genre="classical", confidence=0.82, speech_prob=0.01, music_prob=0.92, source="yamnet"
+    )
+    ef.set_mode("video_audio")
+    loud = (rng.standard_normal(2048) * 0.05).astype(np.float32)
+    for idx in range(80):
+        ef._push_stereo(loud, loud)
+        sn = ef.analyze(now=100.0 + idx * 0.1)
+    assert sn.classifier_source == "gsmtc+yamnet"
+    assert sn.genre_tag == "classical"
+    assert sn.media_title == "Nocturne Op. 9 No. 2"
+    assert sn.media_artist == "Chopin"
+    assert sn.media_status == "Playing"
+
+    # Podcast metadata blocked when YAMNet hears music >= 0.35
+    ef2 = AudioSyncEngine()
+    ef2._sample_rate = 48000
+    ef2.media_reader.get_snapshot = lambda: MediaSessionSnapshot(  # type: ignore[method-assign]
+        title="Podcast Episode 5", artist="Host", status="Playing"
+    )
+    ef2._yamnet_res = YamnetResult(genre="hiphop", confidence=0.68, speech_prob=0.25, music_prob=0.72, source="yamnet")
+    ef2.set_mode("video_audio")
+    for idx in range(80):
+        ef2._push_stereo(loud, loud)
+        sn2 = ef2.analyze(now=200.0 + idx * 0.1)
+    assert sn2.genre_tag == "hiphop"
+    assert sn2.classifier_source == "gsmtc+yamnet"
+
+    # Privacy toggle endpoint is exposed
+    assert "set_hide_media_title" in _ALLOWED_METHODS

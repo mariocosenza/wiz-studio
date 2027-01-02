@@ -184,6 +184,12 @@ export interface LiveState {
   audio_auto_genre?: boolean;
   audio_dev: string;
   audio_err: string;
+  media_title?: string;
+  media_artist?: string;
+  media_album?: string;
+  media_status?: string;
+  classifier_source?: "gsmtc+yamnet" | "yamnet" | "gsmtc" | "fallback";
+  hide_media_title?: boolean;
   screen_ms: number;
   screen_backend: string;
   screen_crop_box?: [number, number, number, number];

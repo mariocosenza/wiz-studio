@@ -380,6 +380,11 @@ class StudioEngine:
         self._audio_silent = True
         self._audio_err = ""
         self._audio_dev = "Standby"
+        self._media_title = ""
+        self._media_artist = ""
+        self._media_album = ""
+        self._media_status = ""
+        self._classifier_source = "fallback"
         self._screen_ms = 0.0
         self._screen_backend = "standby"
         self._astro_sim_running = False
@@ -712,6 +717,11 @@ class StudioEngine:
                 self._audio_silent = bool(snap.is_silent)
                 self._audio_dev = snap.device_name
                 self._audio_err = self.audio_engine.error_message
+                self._media_title = snap.media_title
+                self._media_artist = snap.media_artist
+                self._media_album = snap.media_album
+                self._media_status = snap.media_status
+                self._classifier_source = snap.classifier_source
             elif mode == "video_audio":
                 # Hybrid mode: Video drives Hue/Saturation (Regia Adattiva);
                 # Audio directly drives Dimming with a fast-attack 40ms / 180ms envelope.
@@ -773,6 +783,11 @@ class StudioEngine:
                 self._audio_silent = bool(asnap.is_silent)
                 self._audio_dev = asnap.device_name
                 self._audio_err = self.audio_engine.error_message
+                self._media_title = asnap.media_title
+                self._media_artist = asnap.media_artist
+                self._media_album = asnap.media_album
+                self._media_status = asnap.media_status
+                self._classifier_source = asnap.classifier_source
                 if sf is not None:
                     self._screen_ms = round(self.screen_engine.last_capture_ms, 2)
                     self._screen_backend = self.screen_engine.backend_name
@@ -1072,6 +1087,12 @@ class StudioEngine:
                 "audio_sync_mode": self.audio_engine.mode,
                 "audio_dev": self._audio_dev,
                 "audio_err": self._audio_err,
+                "media_title": self._media_title,
+                "media_artist": self._media_artist,
+                "media_album": self._media_album,
+                "media_status": self._media_status,
+                "classifier_source": self._classifier_source,
+                "hide_media_title": self.cfg.hide_media_title,
                 "screen_ms": self._screen_ms,
                 "screen_backend": self._screen_backend,
                 "screen_crop_box": list(self.screen_engine.last_crop_box),
@@ -1420,6 +1441,12 @@ class StudioEngine:
             self.audio_engine.stop()
             self.audio_engine.start(self.cfg.audio_device_name)
         return True
+
+    def set_hide_media_title(self, hidden: bool) -> bool:
+        with self._lock:
+            self.cfg.hide_media_title = bool(hidden)
+            self.cfg.save()
+            return self.cfg.hide_media_title
 
     def tap_tempo(self) -> float:
         bpm = self.audio_engine.tap_tempo()

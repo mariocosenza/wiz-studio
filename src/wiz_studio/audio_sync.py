@@ -19,6 +19,14 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.fft import rfft, rfftfreq
 
+from .audio_classifier import (
+    YAMNET_WINDOW_SAMPLES,
+    MediaSessionReader,
+    YamnetClassifier,
+    YamnetResult,
+    classify_from_metadata,
+    resample_to_16k,
+)
 from .color_engine import lerp_rgb_oklab, oklch_to_srgb255
 from .scenes import BulbFrame, apply_fixture_mode
 
@@ -122,6 +130,11 @@ class AudioSnapshot:
     stereo_width: float = 0.0
     genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | classical | dialogue
     is_silent: bool = False
+    media_title: str = ""
+    media_artist: str = ""
+    media_album: str = ""
+    media_status: str = ""
+    classifier_source: str = "fallback"  # gsmtc+yamnet | yamnet | gsmtc | fallback
 
 
 def list_audio_devices() -> list[str]:
@@ -197,7 +210,17 @@ class AudioSyncEngine:
         self._ring_l = np.zeros(self.FFT_SIZE, dtype=np.float32)
         self._ring_r = np.zeros(self.FFT_SIZE, dtype=np.float32)
         self._window = np.hanning(self.FFT_SIZE).astype(np.float32)
-        self._band_edges = np.geomspace(20.0, 16000.0, 17)  # 16 log bands/side (32 stereo total)
+        self._band_edges = np.geomspace(25.0, 16000.0, 17)  # 16 Mel/log bands/side (25 Hz - 16 kHz)
+        self._spec_peak_window: deque[tuple[float, float]] = deque()
+
+        # Two-layer offline audio recognition: Windows GSMTC + YAMNet ONNX
+        self.media_reader = MediaSessionReader()
+        self.yamnet = YamnetClassifier()
+        self._wav16_ring = np.zeros(16000 * 2, dtype=np.float32)
+        self._wav16_filled = 0
+        self._last_yamnet_t = 0.0
+        self._yamnet_res = YamnetResult()
+        self._classifier_source = "fallback"
 
         # Rolling 3-second AGC peak/RMS tracker
         self._rms_window: deque[tuple[float, float]] = deque()
@@ -554,11 +577,14 @@ class AudioSyncEngine:
             return
         self.error_message = ""
         self._running = True
+        self.media_reader.start()
+        self.yamnet.ensure_loaded_async()
         self._thread = threading.Thread(target=self._capture_loop, args=(preferred_device,), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._running = False
+        self.media_reader.stop()
         if self._thread is not None:
             self._thread.join(timeout=1.2)
             self._thread = None
@@ -569,11 +595,18 @@ class AudioSyncEngine:
         n = min(len(left), self.FFT_SIZE)
         if n <= 0:
             return
+        mono_chunk = 0.5 * (left[:n].astype(np.float32, copy=False) + right[:n].astype(np.float32, copy=False))
+        wav16 = resample_to_16k(mono_chunk, self._sample_rate)
         with self._lock:
             self._ring_l = np.roll(self._ring_l, -n)
             self._ring_r = np.roll(self._ring_r, -n)
             self._ring_l[-n:] = left[-n:]
             self._ring_r[-n:] = right[-n:]
+            if wav16.size > 0:
+                m = min(wav16.size, self._wav16_ring.size)
+                self._wav16_ring = np.roll(self._wav16_ring, -m)
+                self._wav16_ring[-m:] = wav16[-m:]
+                self._wav16_filled = min(self._wav16_ring.size, self._wav16_filled + m)
 
     def _capture_loop(self, preferred_device: str) -> None:
         if pyaudio is not None and self._run_pyaudiowpatch(preferred_device):
@@ -773,6 +806,8 @@ class AudioSyncEngine:
             if not self._is_silent:
                 self._below_gate_since = 0.0
 
+        media_snap = self.media_reader.get_snapshot()
+
         if self._is_silent:
             # Freeze AGC peak tracking completely so silence never shrinks divisor!
             self._smooth_l_bands *= 0.65
@@ -820,6 +855,11 @@ class AudioSyncEngine:
                 speech_confidence=0.0,
                 genre_tag=self._genre_tag,
                 is_silent=True,
+                media_title=media_snap.title,
+                media_artist=media_snap.artist,
+                media_album=media_snap.album,
+                media_status=media_snap.status,
+                classifier_source=self._classifier_source,
             )
 
         rms_avg = raw_rms
@@ -830,10 +870,12 @@ class AudioSyncEngine:
         spec_r = np.abs(rfft(sig_r * self._window)) / (self.FFT_SIZE * 0.25)
         freqs = rfftfreq(self.FFT_SIZE, 1.0 / max(8000, sr))
 
-        # 16-band logarithmic pooling per side (20 Hz -> 16 kHz) in dB (-85..-18 dB) + +4 dB/oct tilt + **0.65
+        # 16 Mel/log bands per side (25 Hz -> 16 kHz) dynamically normalized to rolling 3s peak RMS (val ** 0.55)
         raw_l = np.zeros(self.NUM_BANDS, dtype=np.float32)
         raw_r = np.zeros(self.NUM_BANDS, dtype=np.float32)
         n_vis = 16
+        mags_l = np.zeros(n_vis, dtype=np.float32)
+        mags_r = np.zeros(n_vis, dtype=np.float32)
         for i in range(n_vis):
             f_lo = float(self._band_edges[i])
             f_hi = float(self._band_edges[i + 1])
@@ -842,21 +884,30 @@ class AudioSyncEngine:
             if np.any(mask):
                 bl = spec_l[mask]
                 br = spec_r[mask]
-                mag_l = 0.5 * float(np.sqrt(np.mean(bl * bl))) + 0.5 * float(np.max(bl))
-                mag_r = 0.5 * float(np.sqrt(np.mean(br * br))) + 0.5 * float(np.max(br))
+                ml = 0.5 * float(np.sqrt(np.mean(bl * bl))) + 0.5 * float(np.max(bl))
+                mr = 0.5 * float(np.sqrt(np.mean(br * br))) + 0.5 * float(np.max(br))
             else:
                 nearest = int(np.argmin(np.abs(freqs - f_c)))
-                mag_l = float(spec_l[nearest])
-                mag_r = float(spec_r[nearest])
-            # +4 dB/octave pink-noise compensation relative to 120 Hz
-            tilt_db = max(-6.0, min(22.0, 4.0 * math.log2(max(20.0, f_c) / 120.0)))
-            db_l = 20.0 * math.log10(max(1e-9, mag_l)) + tilt_db
-            db_r = 20.0 * math.log10(max(1e-9, mag_r)) + tilt_db
-            # Map [-85 dB .. -18 dB] -> [0.0 .. 1.0] with perceptual 0.65 power curve
-            nl = max(0.0, min(1.0, (db_l + 85.0) / 67.0))
-            nr = max(0.0, min(1.0, (db_r + 85.0) / 67.0))
-            val_l = math.pow(nl, 0.65)
-            val_r = math.pow(nr, 0.65)
+                ml = float(spec_l[nearest])
+                mr = float(spec_r[nearest])
+            # Gentle high-frequency pink-noise tilt so treble bars stay lively alongside bass
+            tilt = 1.0 + 0.14 * max(0.0, math.log2(max(25.0, f_c) / 100.0))
+            mags_l[i] = ml * tilt
+            mags_r[i] = mr * tilt
+
+        band_peak_now = max(float(np.max(mags_l)), float(np.max(mags_r)), 1e-6)
+        self._spec_peak_window.append((now, band_peak_now))
+        spec_cutoff = now - 3.0
+        while self._spec_peak_window and self._spec_peak_window[0][0] < spec_cutoff:
+            self._spec_peak_window.popleft()
+        rolling_spec_peak = max((v for _, v in self._spec_peak_window), default=band_peak_now)
+        spec_ref = max(min(rolling_spec_peak * 0.85, band_peak_now * 2.2), 1e-4)
+
+        for i in range(n_vis):
+            nl = max(0.0, min(1.0, float(mags_l[i]) / spec_ref))
+            nr = max(0.0, min(1.0, float(mags_r[i]) / spec_ref))
+            val_l = math.pow(nl, 0.55)
+            val_r = math.pow(nr, 0.55)
             raw_l[2 * i] = raw_l[2 * i + 1] = val_l
             raw_r[2 * i] = raw_r[2 * i + 1] = val_r
 
@@ -1081,19 +1132,63 @@ class AudioSyncEngine:
             self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
 
         if rms_avg >= 0.0005:
+            # Layer 1: Windows GSMTC Media Session metadata hint (re-evaluated with current allow_dialogue)
+            meta_hint = classify_from_metadata(
+                media_snap.title,
+                media_snap.artist,
+                media_snap.album,
+                allow_dialogue=eff_allow_dialogue,
+            )
+
+            # Layer 2: Pre-trained YAMNet ONNX neural classifier every 0.96s on 16 kHz loopback buffer
+            if (self.yamnet.is_ready or self._running) and (now - self._last_yamnet_t) >= 0.96:
+                with self._lock:
+                    enough_wav = self._wav16_filled >= YAMNET_WINDOW_SAMPLES
+                    wav_copy = self._wav16_ring.copy() if enough_wav else None
+                if wav_copy is not None:
+                    self._last_yamnet_t = now
+                    self._yamnet_res = self.yamnet.classify_waveform(wav_copy, allow_dialogue=eff_allow_dialogue)
+
+            yam_res = self._yamnet_res
+            yam_active = yam_res.source == "yamnet"
+            yam_blocks_dialogue = yam_active and yam_res.music_prob >= 0.35
+
+            if meta_hint is not None and yam_active:
+                self._classifier_source = "gsmtc+yamnet"
+            elif yam_active:
+                self._classifier_source = "yamnet"
+            elif meta_hint is not None:
+                self._classifier_source = "gsmtc"
+            else:
+                self._classifier_source = "fallback"
+
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
             vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
             eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
-            # First-class Classica / Orchestrale vs narrow-band mono Dialogo / Voce:
-            # Low drums (< 0.25) + (wide stereo > 0.12 OR harmonic_sustain >= 0.28) -> "classical"
-            # Narrow mono (<= 0.12) + choppy speech (< 0.28) in video_audio -> "dialogue" (>= 85%)
             low_drums = (kick_e < 0.25) and (snare_e < 0.25)
             is_classical_like = low_drums and (self._stereo_width > 0.12 or self._harmonic_sustain >= 0.28)
-            if is_classical_like and self._sub_sustain < 0.28:
+
+            # Fuse Layer 1 (GSMTC) + Layer 2 (YAMNet) with DSP fallback
+            if meta_hint == "classical" or (yam_active and yam_res.genre == "classical"):
+                self._speech_conf = self._speech_conf * 0.60
+                raw_genre = "classical"
+            elif eff_allow_dialogue and yam_active and yam_res.genre == "dialogue" and yam_res.music_prob < 0.35:
+                self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
+                if yam_res.music_prob < 0.25:
+                    self._bpm_confidence = 0.0
+                raw_genre = "dialogue"
+            elif eff_allow_dialogue and meta_hint == "dialogue" and not yam_blocks_dialogue:
+                self._speech_conf = max(self._speech_conf, 0.85)
+                self._bpm_confidence = 0.0
+                raw_genre = "dialogue"
+            elif yam_active and yam_res.genre in ("edm", "hiphop", "rock", "pop") and yam_res.confidence >= 0.14:
+                raw_genre = yam_res.genre
+            elif is_classical_like and self._sub_sustain < 0.28:
                 self._speech_conf = self._speech_conf * 0.60
                 raw_genre = "classical"
             elif (
                 eff_allow_dialogue
+                and not yam_blocks_dialogue
                 and eff_vocal_e > 0.12
                 and kick_e < 0.15
                 and snare_e < 0.15
@@ -1123,7 +1218,7 @@ class AudioSyncEngine:
                     harmonic_sustain=self._harmonic_sustain,
                     air_ratio=air_ratio,
                     stereo_width=self._stereo_width,
-                    allow_dialogue=eff_allow_dialogue,
+                    allow_dialogue=(eff_allow_dialogue and not yam_blocks_dialogue),
                 )
             self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
 
@@ -1414,4 +1509,9 @@ class AudioSyncEngine:
             speech_confidence=round(self._speech_conf if rms_avg >= 0.0005 else 0.0, 4),
             stereo_width=round(self._stereo_width if rms_avg >= 0.0005 else 0.0, 4),
             genre_tag=self._genre_tag,
+            media_title=media_snap.title,
+            media_artist=media_snap.artist,
+            media_album=media_snap.album,
+            media_status=media_snap.status,
+            classifier_source=self._classifier_source,
         )

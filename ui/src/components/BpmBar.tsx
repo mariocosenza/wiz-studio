@@ -2,7 +2,7 @@
 // Copyright (C) 2027 WiZ Studio Contributors
 
 import React from "react";
-import { Disc3, Flame, Guitar, Headphones, Mic, Music2, Radio, Sparkles, TrendingUp, VolumeX, Waves } from "lucide-react";
+import { Disc3, Eye, EyeOff, Flame, Guitar, Headphones, Mic, Music2, Radio, Sparkles, TrendingUp, VolumeX, Waves } from "lucide-react";
 import { callApi } from "../api";
 import { ToggleSwitch } from "./ToggleSwitch";
 import type { Lang, LiveState } from "../types";
@@ -114,6 +114,22 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
   const gKey = live?.genre_tag ?? "pop";
   const gMeta = GENRE_META[gKey] ?? GENRE_META.pop;
   const autoGenre = live?.audio_auto_genre ?? true;
+  const mediaTitle = live?.media_title ?? "";
+  const mediaArtist = live?.media_artist ?? "";
+  const mediaStatus = live?.media_status ?? "";
+  const hideTitle = live?.hide_media_title ?? false;
+  const classifierSrc = live?.classifier_source ?? "fallback";
+  const mediaLabel = [mediaArtist, mediaTitle].filter(Boolean).join(" – ");
+  const hasMedia = mediaLabel.length > 0;
+  const isPlaying = mediaStatus === "Playing";
+  const srcLabel =
+    classifierSrc === "gsmtc+yamnet"
+      ? "GSMTC+YAMNet"
+      : classifierSrc === "yamnet"
+        ? "YAMNet"
+        : classifierSrc === "gsmtc"
+          ? "GSMTC"
+          : "";
 
   const kickPct = Math.round(Math.min(1, live?.kick_energy ?? 0) * 100);
   const snarePct = Math.round(Math.min(1, live?.snare_energy ?? 0) * 100);
@@ -227,6 +243,70 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
           <span className="w-8 text-right text-[11px] font-bold tabular-nums text-slate-100">{dropSens}%</span>
         </div>
       </div>
+
+      {/* Now Playing (Windows Media Session) + Classifier Source + Privacy Toggle */}
+      {(hasMedia || srcLabel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/10 bg-slate-950/55 px-3 py-1">
+            {hasMedia ? (
+              <>
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    isPlaying
+                      ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                      : "bg-amber-400/75"
+                  }`}
+                />
+                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  {isIt ? "In Riproduzione:" : "Now Playing:"}
+                </span>
+                <span
+                  className={`min-w-0 truncate text-[11px] font-semibold ${
+                    hideTitle ? "select-none text-slate-400 tracking-widest" : "text-slate-100"
+                  }`}
+                  title={hideTitle ? (isIt ? "Titolo nascosto" : "Title hidden") : mediaLabel}
+                >
+                  {hideTitle ? "•••••• – ••••••" : mediaLabel}
+                </span>
+              </>
+            ) : (
+              <span className="text-[10.5px] font-medium text-slate-400">
+                {isIt ? "Riconoscimento audio locale attivo" : "Local audio recognition active"}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {srcLabel && (
+              <span
+                className="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-indigo-200"
+                title={isIt ? "Sorgente riconoscimento audio offline" : "Offline audio recognition source"}
+              >
+                {srcLabel}
+              </span>
+            )}
+            {hasMedia && (
+              <button
+                type="button"
+                onClick={() => callApi("set_hide_media_title", !hideTitle)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-slate-300 transition hover:border-white/25 hover:bg-white/[0.12] hover:text-white"
+                title={
+                  hideTitle
+                    ? isIt
+                      ? "Mostra titolo traccia"
+                      : "Show track title"
+                    : isIt
+                      ? "Nascondi titolo (privacy / registrazione schermo)"
+                      : "Hide title (privacy / screen recording)"
+                }
+                aria-label={isIt ? "Toggle privacy titolo" : "Toggle title privacy"}
+              >
+                {hideTitle ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Live Instrument Indicators + Auto-Stile Genere Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-2">

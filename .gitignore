@@ -3,6 +3,7 @@ config.json
 wiz_a60_curve.json
 *.log
 .env
+src/wiz_studio/models/*.onnx
 
 # Python / uv / build artifacts
 .venv/
