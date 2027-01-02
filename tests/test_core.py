@@ -2128,3 +2128,57 @@ def test_audio_classifier_gsmtc_yamnet_and_rolling_spectrum():
 
     # Privacy toggle endpoint is exposed
     assert "set_hide_media_title" in _ALLOWED_METHODS
+
+    # 6. Movie-underscore-aware neural Dialogue disambiguation
+    class _MockSess:
+        def __init__(self, scores_521: np.ndarray) -> None:
+            self._scores = scores_521.reshape(1, 521).astype(np.float32)
+
+        def run(self, _outs, _ins):
+            return [self._scores]
+
+    # Case A: Actor talking (Speech=0.68) over soft orchestral underscore (Classical=0.45, Music=0.50, Drums=0.04)
+    sc_actor = np.zeros(521, dtype=np.float32)
+    sc_actor[0] = 0.68  # Speech
+    sc_actor[132] = 0.50  # Music (soft background score)
+    sc_actor[232] = 0.45  # Classical underscore
+    sc_actor[24] = 0.12  # slight vocal overtone (0.12 * 1.4 = 0.168 < 0.68)
+    sc_actor[157] = 0.04  # minimal drum
+    ym = YamnetClassifier(auto_download=False)
+    ym._session = _MockSess(sc_actor)
+    ym._input_name = "waveform"
+    ym._output_name = "output_0"
+    wav_dummy = 0.2 * np.sin(np.linspace(0, 50.0, YAMNET_WINDOW_SAMPLES, dtype=np.float32))
+    r_actor = ym.classify_waveform(wav_dummy, allow_dialogue=True)
+    assert r_actor.genre == "dialogue" and r_actor.confidence == 0.68
+    # Disabled in pure Sync Musica mode (allow_dialogue=False)
+    r_actor_music = ym.classify_waveform(wav_dummy, allow_dialogue=False)
+    assert r_actor_music.genre == "classical"
+
+    # Case B: Singing (Singing=0.52) with Speech=0.40 -> blocked (0.40 <= 0.52 * 1.4)
+    sc_sing = np.zeros(521, dtype=np.float32)
+    sc_sing[0] = 0.40
+    sc_sing[24] = 0.52  # Singing
+    sc_sing[211] = 0.30  # Pop
+    ym._session = _MockSess(sc_sing)
+    assert ym.classify_waveform(wav_dummy, allow_dialogue=True).genre == "pop"
+
+    # Case C: Rap / spoken intro over loud drums (Drum kit=0.35 >= 0.25) -> blocked from Dialogue
+    sc_rap = np.zeros(521, dtype=np.float32)
+    sc_rap[0] = 0.65
+    sc_rap[157] = 0.35  # Drum kit
+    sc_rap[212] = 0.28  # Hip hop
+    ym._session = _MockSess(sc_rap)
+    assert ym.classify_waveform(wav_dummy, allow_dialogue=True).genre != "dialogue"
+
+    # End-to-end AudioSyncEngine accepts underscore-aware YAMNet dialogue even when music_prob=0.50
+    ea = AudioSyncEngine()
+    ea._sample_rate = 48000
+    ea.set_mode("video_audio")
+    ea._yamnet_res = r_actor
+    for idx in range(40):
+        ea._push_stereo(loud, loud)
+        sn_a = ea.analyze(now=300.0 + idx * 0.1)
+    assert sn_a.genre_tag == "dialogue"
+    assert sn_a.yamnet_confidence == 0.68
+    assert sn_a.bpm_confidence == 0.0

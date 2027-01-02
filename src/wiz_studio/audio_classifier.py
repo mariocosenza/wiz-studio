@@ -46,6 +46,8 @@ AUDIOSET_GROUPS: dict[str, tuple[int, ...]] = {
     "dialogue": (0, 2, 3),  # Speech, Conversation, Narration/monologue
 }
 AUDIOSET_MUSIC_IDX = 132
+AUDIOSET_VOCAL_MUSIC_IDXS: tuple[int, ...] = (24, 31, 212, 249, 25)  # Singing, Rapping, Hip hop, Vocal music, Choir
+AUDIOSET_DRUM_IDXS: tuple[int, ...] = (157, 160, 163, 240)  # Drum kit, Snare drum, Bass drum, EDM
 
 _CLASSICAL_KEYWORDS = (
     "mozart",
@@ -244,6 +246,8 @@ class YamnetResult:
     confidence: float = 0.0
     speech_prob: float = 0.0
     music_prob: float = 0.0
+    vocal_music_prob: float = 0.0
+    drum_prob: float = 0.0
     source: str = "fallback"  # "yamnet" | "fallback"
     probs: dict[str, float] | None = None
 
@@ -389,19 +393,24 @@ class YamnetClassifier:
             return YamnetResult(source="fallback")
 
         raw_music_p = float(scores[AUDIOSET_MUSIC_IDX])
-        speech_sum = float(sum(scores[i] for i in AUDIOSET_GROUPS["dialogue"]))
-        speech_p = min(1.0, speech_sum)
+        p_speech = float(sum(scores[i] for i in AUDIOSET_GROUPS["dialogue"]))
+        speech_p = min(1.0, p_speech)
+        p_vocal_music = float(sum(scores[i] for i in AUDIOSET_VOCAL_MUSIC_IDXS))
+        p_drums = float(sum(scores[i] for i in AUDIOSET_DRUM_IDXS))
         genre_sums = {g: float(sum(scores[i] for i in idxs)) for g, idxs in AUDIOSET_GROUPS.items() if g != "dialogue"}
         genre_probs = {g: min(0.99, s) for g, s in genre_sums.items()}
         combined_music_p = min(1.0, max(raw_music_p, sum(genre_sums.values())))
 
-        # Dialogue allowed ONLY in video_audio mode when speech > 0.45 AND combined music < 0.35
-        if allow_dialogue and speech_p > 0.45 and combined_music_p < 0.35:
+        # Movie-underscore-aware neural Dialogue detection (video_audio mode ONLY):
+        # Allows soft background score, while singing, rap, choir & percussive drums stay music!
+        if allow_dialogue and p_speech >= 0.32 and p_speech > (p_vocal_music * 1.4) and p_drums < 0.25:
             res = YamnetResult(
                 genre="dialogue",
                 confidence=round(min(0.99, speech_p), 3),
                 speech_prob=round(speech_p, 3),
                 music_prob=round(combined_music_p, 3),
+                vocal_music_prob=round(min(1.0, p_vocal_music), 3),
+                drum_prob=round(min(1.0, p_drums), 3),
                 source="yamnet",
                 probs={**genre_probs, "dialogue": speech_p},
             )
@@ -415,6 +424,8 @@ class YamnetClassifier:
             confidence=round(min(0.99, top_sum), 3),
             speech_prob=round(speech_p, 3),
             music_prob=round(combined_music_p, 3),
+            vocal_music_prob=round(min(1.0, p_vocal_music), 3),
+            drum_prob=round(min(1.0, p_drums), 3),
             source="yamnet",
             probs={**genre_probs, "dialogue": speech_p},
         )

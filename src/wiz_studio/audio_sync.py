@@ -1146,7 +1146,9 @@ class AudioSyncEngine:
 
             yam_res = self._yamnet_res
             yam_active = yam_res.source == "yamnet"
-            yam_blocks_dialogue = yam_active and yam_res.music_prob >= 0.35
+            yam_blocks_dialogue = yam_active and (
+                (yam_res.vocal_music_prob * 1.4 >= yam_res.speech_prob) or (yam_res.drum_prob >= 0.25)
+            )
             self._classifier_source = "yamnet" if yam_active else "fallback"
 
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
@@ -1156,14 +1158,14 @@ class AudioSyncEngine:
             is_classical_like = low_drums and (self._stereo_width > 0.12 or self._harmonic_sustain >= 0.28)
             fast_ai = False
 
-            # Direct YAMNet AudioSet classification (zero metadata override, zero Classical bias)
+            # Direct YAMNet AudioSet classification (underscore-aware neural Dialogue + zero Classical bias)
             if yam_active and yam_res.genre is not None:
-                if yam_res.genre == "dialogue" and eff_allow_dialogue and yam_res.music_prob < 0.35:
+                if yam_res.genre == "dialogue" and eff_allow_dialogue:
                     self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
-                    if yam_res.music_prob < 0.25:
+                    if yam_res.drum_prob < 0.15:
                         self._bpm_confidence = 0.0
                     raw_genre = "dialogue"
-                    fast_ai = yam_res.confidence >= 0.45
+                    fast_ai = yam_res.confidence >= 0.40
                 elif yam_res.genre == "classical":
                     self._speech_conf = self._speech_conf * 0.60
                     raw_genre = "classical"
