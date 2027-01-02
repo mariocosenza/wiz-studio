@@ -111,6 +111,14 @@ class AudioSnapshot:
     bass_energy: float = 0.0
     snare_energy: float = 0.0
     beat_hold: float = 0.0
+    # Instrument separation, speech detector & genre classifier
+    kick_energy: float = 0.0
+    sub_sustain: float = 0.0
+    hihat_density: float = 0.0
+    melody_energy: float = 0.0
+    harmonic_ratio: float = 0.0
+    speech_confidence: float = 0.0
+    genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | dialogue
 
 
 def list_audio_devices() -> list[str]:
@@ -216,8 +224,25 @@ class AudioSyncEngine:
         self._shift_until: float = 0.0
         self._last_drop_t: float = 0.0
 
+        # Harmonic-percussive, instrument band & spoken dialogue separation state
+        self._prev_mag_kick: np.ndarray | None = None
+        self._prev_mag_hihat: np.ndarray | None = None
+        self._prev_mag_mid: np.ndarray | None = None
+        self._kick_flux_hist: deque[float] = deque(maxlen=40)
+        self._hihat_times: deque[float] = deque(maxlen=80)
+        self._sub_sustain: float = 0.0
+        self._harmonic_ema: float = 0.0
+        self._speech_env_hist: deque[tuple[float, float]] = deque(maxlen=180)
+        self._speech_conf: float = 0.0
+        self._speech_energy_ema: float = 0.0
+        self._genre_tag: str = "pop"
+        self._last_genre_t: float = 0.0
+        self._perc_hist: deque[float] = deque(maxlen=60)
+        self._centroid_hist: deque[float] = deque(maxlen=60)
+        self._bt_ratio_hist: deque[float] = deque(maxlen=60)
+
     def tap_tempo(self, now: float | None = None) -> float:
-        """Record a manual Tap-Tempo beat and lock BPM cleanly within 65..185 BPM."""
+        """Record a manual Tap-Tempo beat and lock BPM cleanly within 60..190 BPM."""
         t = time.monotonic() if now is None else now
         if self._tap_times and (t - self._tap_times[-1]) > 2.5:
             self._tap_times.clear()
@@ -229,7 +254,7 @@ class AudioSyncEngine:
                 if 0.28 <= (self._tap_times[i] - self._tap_times[i - 1]) <= 1.2
             ]
             if diffs:
-                bpm = max(65.0, min(185.0, 60.0 / (sum(diffs) / len(diffs))))
+                bpm = max(60.0, min(190.0, 60.0 / (sum(diffs) / len(diffs))))
                 self._bpm = round(bpm, 1)
                 self._bpm_confidence = 0.96
                 self._beat_phase = 0.0
@@ -237,14 +262,14 @@ class AudioSyncEngine:
         return self._bpm
 
     def scale_bpm(self, factor: float) -> float:
-        """Apply octave multiplier (0.5x or 2.0x) clamped cleanly to 65..185 BPM."""
-        nxt = max(65.0, min(185.0, self._bpm * float(factor)))
+        """Apply octave multiplier (0.5x or 2.0x) clamped cleanly to 60..190 BPM."""
+        nxt = max(60.0, min(190.0, self._bpm * float(factor)))
         self._bpm = round(nxt, 1)
         self._bpm_confidence = max(self._bpm_confidence, 0.75)
         return self._bpm
 
     def _estimate_bpm_autocorr(self, now: float) -> tuple[float, float]:
-        """Autocorrelation + harmonic comb-filter BPM estimation over 8s @ 100 Hz."""
+        """Multi-band tempogram autocorrelation + comb-filter BPM estimation (60..190 BPM)."""
         cutoff = now - 8.0
         while self._onset_env and self._onset_env[0][0] < cutoff:
             self._onset_env.popleft()
@@ -257,7 +282,7 @@ class AudioSyncEngine:
         if span < 2.2:
             return self._bpm, self._bpm_confidence
 
-        # Resample onset strength envelope onto uniform 100 Hz (10ms) grid
+        # Resample weighted percussive onset envelope onto uniform 100 Hz (10ms) grid
         n_grid = min(800, max(200, int(round(span * 100.0))))
         grid_t = np.linspace(ts[0], ts[-1], n_grid)
         env = np.interp(grid_t, ts, vs)
@@ -271,7 +296,7 @@ class AudioSyncEngine:
         best_score = -1.0
         cur_score = 0.0
 
-        for bpm_i in range(65, 186):
+        for bpm_i in range(60, 191):
             lag = int(round(6000.0 / bpm_i))
             if lag <= 0 or lag >= n_grid - 2:
                 continue
@@ -282,9 +307,13 @@ class AudioSyncEngine:
                 s = 0.80 * s
             if lag // 2 >= 2:
                 s += 0.10 * float(acf[lag // 2])
-            # Gentle perceptual prior centered near 122 BPM to discourage half/double jumps
-            prior = math.exp(-0.5 * ((bpm_i - 122.0) / 48.0) ** 2)
-            score = s * (0.72 + 0.28 * prior)
+            # Octave disambiguation: prefer natural 90-150 BPM dance/rock pulse unless strongly outweighed
+            if 90 <= bpm_i <= 150:
+                prior = 1.0
+            else:
+                dist = min(abs(bpm_i - 90), abs(bpm_i - 150))
+                prior = max(0.72, math.exp(-0.5 * (dist / 42.0) ** 2))
+            score = s * (0.78 + 0.22 * prior)
             if abs(bpm_i - self._bpm) <= 2:
                 cur_score = max(cur_score, score)
             if score > best_score:
@@ -293,16 +322,14 @@ class AudioSyncEngine:
 
         conf = max(0.0, min(1.0, best_score * 1.45))
         if conf < 0.12:
-            # Hold last locked BPM gracefully during quiet breakdowns
             return self._bpm, round(max(0.0, self._bpm_confidence * 0.96), 2)
 
-        # Octave-error stabilizer: avoid hopping between 65/130 unless strongly justified
+        # Octave-error stabilizer: avoid hopping between half/double unless strongly confirmed
         ratio = best_bpm / max(1.0, self._bpm)
         is_octave = abs(ratio - 2.0) < 0.09 or abs(ratio - 0.5) < 0.05
-        if is_octave and self._bpm_confidence > 0.35 and best_score < max(cur_score, 0.2) * 1.45:
+        if is_octave and self._bpm_confidence > 0.35 and best_score < max(cur_score, 0.2) * 1.48:
             return self._bpm, round(self._bpm_confidence, 2)
 
-        # Rhythm change check (> 8% BPM shift) -> trigger fast re-lock window
         if self._bpm_confidence > 0.30 and abs(best_bpm - self._bpm) / max(1.0, self._bpm) > 0.08 and not is_octave:
             self._fast_relock_until = now + 1.2
             self._shift_until = now + 2.0
@@ -310,7 +337,33 @@ class AudioSyncEngine:
         alpha = 0.55 if now < self._fast_relock_until else (0.18 + 0.22 * conf)
         new_bpm = self._bpm * (1.0 - alpha) + best_bpm * alpha
         new_conf = self._bpm_confidence * 0.65 + conf * 0.35
-        return round(max(65.0, min(185.0, new_bpm)), 1), round(max(0.0, min(1.0, new_conf)), 2)
+        return round(max(60.0, min(190.0, new_bpm)), 1), round(max(0.0, min(1.0, new_conf)), 2)
+
+    @staticmethod
+    def _classify_genre(
+        *,
+        bpm: float,
+        centroid_hz: float,
+        bt_ratio: float,
+        perc_ratio: float,
+        harmonic_ratio: float,
+        sub_sustain: float,
+        hihat_density: float,
+        melody_energy: float,
+        speech_conf: float,
+    ) -> str:
+        """Classify live audio stream into lighting-actionable genre / content tag."""
+        if speech_conf >= 0.58:
+            return "dialogue"
+        if perc_ratio < 0.20 and harmonic_ratio >= 0.48:
+            return "lofi"
+        if sub_sustain >= 0.36 and ((66.0 <= bpm <= 104.0) or (136.0 <= bpm <= 172.0 and hihat_density >= 0.28)):
+            return "hiphop"
+        if 116.0 <= bpm <= 148.0 and (bt_ratio >= 1.15 or sub_sustain >= 0.26) and perc_ratio >= 0.24:
+            return "edm"
+        if 92.0 <= bpm <= 170.0 and perc_ratio >= 0.26 and melody_energy >= 0.26 and centroid_hz >= 900.0:
+            return "rock"
+        return "pop"
 
     @property
     def is_running(self) -> bool:
@@ -511,6 +564,7 @@ class AudioSyncEngine:
         fixture_mode: str = "stereo",
         drop_sensitivity: float = 0.70,
         lead_delay_ms: float = 0.0,
+        auto_genre: bool = True,
         now: float | None = None,
     ) -> AudioSnapshot:
         now = time.monotonic() if now is None else now
@@ -556,37 +610,59 @@ class AudioSyncEngine:
             self._smooth_r_bands * 0.72 + raw_r * 0.28,
         )
 
-        # Positive spectral flux beat & snare/vocal onset detection
+        # ── Harmonic-Percussive & Instrument Band Separation ──────────────────
         mono = 0.5 * (spec_l + spec_r)
+        # 1) Kick Drum & Sub-Bass (28 - 115 Hz)
+        kick_mask = (freqs >= 28.0) & (freqs <= 115.0)
         bass_hi = max(80.0, float(crossover_hz))
         bass_mask = (freqs >= 30.0) & (freqs <= bass_hi)
-        snare_lo = min(1500.0, max(900.0, float(treble_hz) * 0.7))
-        snare_hi = max(3500.0, min(5500.0, float(treble_hz) * 2.2))
-        snare_mask = (freqs >= snare_lo) & (freqs <= snare_hi)
+        # 2) Snare, Clap & Hi-Hat Transients (1.8 - 9 kHz)
+        snare_mask = (freqs >= 1800.0) & (freqs <= 9000.0)
+        hihat_mask = (freqs >= 5000.0) & (freqs <= 11000.0)
+        # 3) Lead Vocals & Melodic Instruments (250 Hz - 2.2 kHz)
+        mid_mask = (freqs >= 250.0) & (freqs <= 2200.0)
+        # 4) Spoken Dialogue Band (300 Hz - 3.4 kHz)
+        speech_mask = (freqs >= 300.0) & (freqs <= 3400.0)
 
+        mag_kick = mono[kick_mask] * eff_gain
         mag_bass = mono[bass_mask] * eff_gain
         mag_snare = mono[snare_mask] * eff_gain
+        mag_hihat = mono[hihat_mask] * eff_gain
+        mag_mid = mono[mid_mask] * eff_gain
 
-        if self._prev_mag_bass is not None and self._prev_mag_bass.shape == mag_bass.shape:
-            bass_flux = float(np.sum(np.maximum(0.0, mag_bass - self._prev_mag_bass)))
-        else:
-            bass_flux = 0.0
-        if self._prev_mag_snare is not None and self._prev_mag_snare.shape == mag_snare.shape:
-            snare_flux = float(np.sum(np.maximum(0.0, mag_snare - self._prev_mag_snare)))
-        else:
-            snare_flux = 0.0
+        def _pos_flux(cur_m: np.ndarray, prev_m: np.ndarray | None) -> float:
+            if prev_m is not None and prev_m.shape == cur_m.shape:
+                return float(np.sum(np.maximum(0.0, cur_m - prev_m)))
+            return 0.0
+
+        kick_flux = _pos_flux(mag_kick, self._prev_mag_kick)
+        bass_flux = _pos_flux(mag_bass, self._prev_mag_bass)
+        snare_flux = _pos_flux(mag_snare, self._prev_mag_snare)
+        hihat_flux = _pos_flux(mag_hihat, self._prev_mag_hihat)
+        mid_flux = _pos_flux(mag_mid, self._prev_mag_mid)
+
+        self._prev_mag_kick = mag_kick.copy()
         self._prev_mag_bass = mag_bass.copy()
         self._prev_mag_snare = mag_snare.copy()
+        self._prev_mag_hihat = mag_hihat.copy()
+        self._prev_mag_mid = mag_mid.copy()
 
+        self._kick_flux_hist.append(kick_flux)
         self._bass_flux_hist.append(bass_flux)
         self._snare_flux_hist.append(snare_flux)
 
+        kick_mean = sum(self._kick_flux_hist) / max(1, len(self._kick_flux_hist))
         bass_mean = sum(self._bass_flux_hist) / max(1, len(self._bass_flux_hist))
         snare_mean = sum(self._snare_flux_hist) / max(1, len(self._snare_flux_hist))
-        # Higher punchiness slightly lowers onset threshold so beats fire eagerly
         thresh_scale = max(1.18, 1.55 - 0.18 * punchiness)
 
-        beat_active = (
+        kick_onset = (
+            len(self._kick_flux_hist) > 6
+            and kick_flux > 0.08
+            and kick_flux > kick_mean * thresh_scale
+            and (now - self._last_beat_t) > 0.17
+        )
+        beat_active = kick_onset or (
             len(self._bass_flux_hist) > 8
             and bass_flux > 0.08
             and bass_flux > bass_mean * thresh_scale
@@ -598,24 +674,103 @@ class AudioSyncEngine:
             and snare_flux > snare_mean * (thresh_scale + 0.08)
             and (now - self._last_snare_t) > 0.16
         )
+        if hihat_flux > 0.14:
+            self._hihat_times.append(now)
+        while self._hihat_times and self._hihat_times[0] < now - 2.0:
+            self._hihat_times.popleft()
+        hihat_density = min(1.0, (len(self._hihat_times) / 2.0) / 10.0)
 
-        # Normalized band energies for brightness/color curves
-        bass_e = min(1.0, float(np.mean(mag_bass)) * 1.15) if mag_bass.size else 0.0
-        snare_e = min(1.0, float(np.mean(mag_snare)) * 1.65) if mag_snare.size else 0.0
+        # Normalized band energies
+        kick_e = min(1.0, float(np.mean(mag_kick)) * 1.25) if mag_kick.size else 0.0
+        bass_e = min(1.0, max(kick_e, float(np.mean(mag_bass)) * 1.15)) if mag_bass.size else kick_e
+        snare_e = min(1.0, float(np.mean(mag_snare)) * 1.75) if mag_snare.size else 0.0
+        melody_e = min(1.0, float(np.mean(mag_mid)) * 1.45) if mag_mid.size else 0.0
         high_mask = (freqs >= 1500.0) & (freqs <= 8000.0)
         high_e = min(1.0, float(np.mean(mono[high_mask] * eff_gain)) * 1.85) if np.any(high_mask) else snare_e
         left_e = min(1.0, rms_l * eff_gain * 1.35)
         right_e = min(1.0, rms_r * eff_gain * 1.35)
 
-        # Feed 8s onset strength envelope & re-estimate BPM every 1.0s (0.4s during fast re-lock)
-        onset_strength = bass_flux + 0.8 * snare_flux
+        # Sustained sub-bass rumble (~350ms EMA) for 808 / Hip-Hop / Trap detection
+        sub_alpha = 1.0 - math.exp(-dt / 0.35)
+        self._sub_sustain = self._sub_sustain * (1.0 - sub_alpha) + kick_e * sub_alpha
+
+        # Harmonic tonal stability vs percussive transient energy
+        mid_sum = float(np.sum(mag_mid)) + 1e-6
+        perc_ratio = max(0.0, min(1.0, (kick_flux + snare_flux) / (mid_sum * 0.25 + kick_flux + snare_flux + 1e-4)))
+        if mag_mid.size:
+            eps_m = np.maximum(mag_mid, 1e-5)
+            flatness = float(np.exp(np.mean(np.log(eps_m))) / (np.mean(eps_m) + 1e-6))
+            raw_harm = max(0.0, min(1.0, (1.0 - flatness) * 0.65 + (1.0 - min(1.0, mid_flux / mid_sum)) * 0.35))
+        else:
+            raw_harm = 0.0
+        self._harmonic_ema = self._harmonic_ema * 0.85 + raw_harm * 0.15
+
+        # Spoken Dialogue / Podcast / Movie Speech Detector (3-6 Hz syllable modulation in 300-3400 Hz)
+        speech_e = float(np.mean(mono[speech_mask] * eff_gain)) if np.any(speech_mask) else 0.0
+        full_e = float(np.mean(mono * eff_gain)) + 1e-6
+        speech_focus = max(0.0, min(1.0, (speech_e / full_e) / 2.2))
+        self._speech_energy_ema = self._speech_energy_ema * 0.78 + min(1.0, speech_e * 2.2) * 0.22
+        self._speech_env_hist.append((now, self._speech_energy_ema))
+        while self._speech_env_hist and self._speech_env_hist[0][0] < now - 2.5:
+            self._speech_env_hist.popleft()
+
+        syllable_mod = 0.0
+        if len(self._speech_env_hist) >= 16 and rms_avg >= 0.0008:
+            sts = np.array([p[0] for p in self._speech_env_hist], dtype=np.float64)
+            svs = np.array([p[1] for p in self._speech_env_hist], dtype=np.float64)
+            sspan = float(sts[-1] - sts[0])
+            if sspan >= 1.2:
+                n_s = max(24, min(100, int(round(sspan * 20.0))))
+                sgrid = np.interp(np.linspace(sts[0], sts[-1], n_s), sts, svs)
+                sgrid -= float(np.mean(sgrid))
+                sspec = np.abs(rfft(sgrid))
+                sfreqs = rfftfreq(n_s, sspan / max(1, n_s - 1))
+                syl_mask = (sfreqs >= 3.0) & (sfreqs <= 6.0)
+                if np.any(syl_mask):
+                    syl_p = float(np.mean(sspec[syl_mask]))
+                    tot_p = float(np.mean(sspec)) + 1e-6
+                    syllable_mod = max(0.0, min(1.0, (syl_p / tot_p) * 0.55))
+
+        low_sub_quiet = 1.0 if kick_e < 0.22 else max(0.0, 1.0 - (kick_e - 0.22) * 2.5)
+        raw_speech = (
+            speech_focus * (0.45 + 0.55 * syllable_mod) * low_sub_quiet * (1.0 - 0.45 * self._sub_sustain)
+            if rms_avg >= 0.0008
+            else 0.0
+        )
+        self._speech_conf = self._speech_conf * 0.86 + max(0.0, min(1.0, raw_speech)) * 0.14
+
+        # Weighted multi-band percussive onset curve (0.65 * kick_onset + 0.35 * snare_onset)
+        onset_strength = 0.65 * kick_flux + 0.35 * snare_flux
         self._onset_env.append((now, onset_strength))
         if beat_active or snare_active:
             self._onset_times.append(now)
+
+        # Spectral centroid & bass/treble ratio for real-time genre classifier (every 1.5s)
+        spec_sum = float(np.sum(mono)) + 1e-6
+        centroid_hz = float(np.sum(freqs * mono) / spec_sum)
+        bt_ratio = float(np.mean(mag_bass) / (np.mean(mag_snare) + 1e-4)) if mag_bass.size and mag_snare.size else 1.0
+        self._perc_hist.append(perc_ratio)
+        self._centroid_hist.append(centroid_hz)
+        self._bt_ratio_hist.append(bt_ratio)
+
         est_interval = 0.4 if now < self._fast_relock_until else 1.0
         if rms_avg >= 0.0005 and (now - self._last_bpm_est_t) >= est_interval:
             self._last_bpm_est_t = now
             self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
+
+        if rms_avg >= 0.0005 and (now - self._last_genre_t) >= 1.5:
+            self._last_genre_t = now
+            self._genre_tag = self._classify_genre(
+                bpm=self._bpm,
+                centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
+                bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
+                perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
+                harmonic_ratio=self._harmonic_ema,
+                sub_sustain=self._sub_sustain,
+                hihat_density=hihat_density,
+                melody_energy=melody_e,
+                speech_conf=self._speech_conf,
+            )
 
         # Song section & rhythm-change state machine (0.5s short vs 6.0s medium baselines)
         self._bass_hist_t.append((now, bass_e))
@@ -670,8 +825,8 @@ class AudioSyncEngine:
         else:
             self._song_state = "groove"
 
-        # Latency-compensated predictive beat clock (4/4 bar counter)
-        beat_period_s = 60.0 / max(65.0, min(185.0, self._bpm))
+        # Latency-compensated predictive beat clock (4/4 bar counter, 60..190 BPM)
+        beat_period_s = 60.0 / max(60.0, min(190.0, self._bpm))
         lead_phase = max(0.0, min(0.35, (max(0.0, float(lead_delay_ms)) / 1000.0) / beat_period_s))
         prev_phase = self._beat_phase
         self._beat_phase = (self._beat_phase + dt / beat_period_s) % 1.0
@@ -737,14 +892,36 @@ class AudioSyncEngine:
             bass_e = 0.0
             snare_e = 0.0
 
-        # Mode mapping with bold palette contrast
-        if mode == "bass_treble":
+        # Mode mapping with instrument-aware Drums & Melody split + Auto-Genre styling
+        if auto_genre and self._genre_tag == "dialogue" and self._speech_conf >= 0.58:
+            # Calm flicker-free warm syllable-synced vocal breath (±12%)
+            syl_mod = (self._speech_energy_ema - 0.35) * 24.0
+            warm_l = lerp_rgb_oklab((255, 196, 128), (255, 224, 178), max(0.0, min(1.0, self._speech_energy_ema)))
+            warm_r = lerp_rgb_oklab((245, 186, 120), (255, 214, 168), max(0.0, min(1.0, self._speech_energy_ema)))
+            self._target_l_rgb, self._target_r_rgb = warm_l, warm_r
+            raw_l_dim = max(36.0, min(60.0, 48.0 + max(-12.0, min(12.0, syl_mod))))
+            raw_r_dim = raw_l_dim
+        elif auto_genre and self._genre_tag == "lofi":
+            # Ultra-smooth ~600ms warm golden / emerald / twilight waves (zero harsh flashing)
+            w = 0.5 + 0.5 * math.sin(now * 0.65)
+            self._target_l_rgb = lerp_rgb_oklab((255, 188, 92), (62, 188, 152), w)
+            self._target_r_rgb = lerp_rgb_oklab((118, 92, 205), (255, 168, 86), w)
+            raw_l_dim = 34.0 + 36.0 * max(melody_e, w * 0.65)
+            raw_r_dim = 34.0 + 36.0 * max(melody_e, (1.0 - w) * 0.65)
+        elif mode == "bass_treble":
+            # Drums & Melody Split: Left = Kick + Sub-Bass, Right = Snare / Hi-Hat / Lead Melody
             base_l = colors[self._palette_idx_l % n_col]
             base_r = colors[(self._palette_idx_r + 1) % n_col]
             self._target_l_rgb = lerp_rgb_oklab(base_l, (255, 245, 225), 0.35 * self._beat_hold)
-            self._target_r_rgb = lerp_rgb_oklab(base_r, (220, 250, 255), 0.40 * self._snare_hold)
-            raw_l_dim = self._punch_dimming(bass_e, punchiness, beat_boost, self._beat_hold)
-            raw_r_dim = self._punch_dimming(snare_e, punchiness, beat_boost, self._snare_hold)
+            self._target_r_rgb = lerp_rgb_oklab(
+                base_r, (220, 250, 255), 0.40 * max(self._snare_hold, hihat_density * 0.5)
+            )
+            raw_l_dim = self._punch_dimming(
+                max(kick_e, self._sub_sustain * 0.85), punchiness, beat_boost, self._beat_hold
+            )
+            raw_r_dim = self._punch_dimming(
+                max(snare_e, melody_e * 0.85, hihat_density * 0.7), punchiness, beat_boost, self._snare_hold
+            )
         elif mode == "spectral_flow":
             # Bold OKLab hue jumps driven by flux beats + continuous energy drift
             self._flow_hue = (self._flow_hue + 0.6 + 5.5 * bass_e * punchiness) % 360.0
@@ -768,8 +945,12 @@ class AudioSyncEngine:
             raw_l_dim = self._punch_dimming(max(left_e, bass_e * 0.85), punchiness, beat_boost, self._beat_hold)
             raw_r_dim = self._punch_dimming(max(right_e, snare_e * 0.85), punchiness, beat_boost, self._snare_hold)
 
-        # Song-state reactive dimming & transition overrides
-        if self._song_state == "breakdown":
+        # Song-state & Auto-Genre reactive dimming & transition overrides
+        if auto_genre and self._genre_tag == "dialogue" and self._speech_conf >= 0.58:
+            blend = 0.08
+        elif auto_genre and self._genre_tag == "lofi":
+            blend = 0.09
+        elif self._song_state == "breakdown":
             raw_l_dim = max(25.0, min(52.0, raw_l_dim * 0.65))
             raw_r_dim = max(25.0, min(52.0, raw_r_dim * 0.65))
             blend = 0.10
@@ -783,6 +964,12 @@ class AudioSyncEngine:
             raw_l_dim = 100.0
             raw_r_dim = 100.0
             blend = 0.92
+        elif auto_genre and self._genre_tag == "rock" and snare_active:
+            self._target_r_rgb = lerp_rgb_oklab(self._target_r_rgb, (255, 168, 48), 0.45)
+            blend = 0.72
+        elif auto_genre and self._genre_tag == "hiphop" and self._sub_sustain > 0.35:
+            raw_l_dim = max(raw_l_dim, 45.0 + 50.0 * self._sub_sustain)
+            blend = 0.52 if effective_hit else 0.28
         else:
             blend = 0.68 if effective_hit else (0.55 if snare_active else 0.24)
 
@@ -843,4 +1030,11 @@ class AudioSyncEngine:
             bass_energy=round(bass_e, 4),
             snare_energy=round(snare_e, 4),
             beat_hold=round(self._beat_hold, 4),
+            kick_energy=round(kick_e if rms_avg >= 0.0005 else 0.0, 4),
+            sub_sustain=round(self._sub_sustain if rms_avg >= 0.0005 else 0.0, 4),
+            hihat_density=round(hihat_density if rms_avg >= 0.0005 else 0.0, 4),
+            melody_energy=round(melody_e if rms_avg >= 0.0005 else 0.0, 4),
+            harmonic_ratio=round(self._harmonic_ema if rms_avg >= 0.0005 else 0.0, 4),
+            speech_confidence=round(self._speech_conf if rms_avg >= 0.0005 else 0.0, 4),
+            genre_tag=self._genre_tag,
         )

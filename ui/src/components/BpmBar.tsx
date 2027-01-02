@@ -2,8 +2,9 @@
 // Copyright (C) 2027 WiZ Studio Contributors
 
 import React from "react";
-import { Flame, Music2, Sparkles, TrendingUp, Waves } from "lucide-react";
+import { Disc3, Flame, Guitar, Headphones, Mic, Music2, Radio, Sparkles, TrendingUp, Waves } from "lucide-react";
 import { callApi } from "../api";
+import { ToggleSwitch } from "./ToggleSwitch";
 import type { Lang, LiveState } from "../types";
 
 interface Props {
@@ -46,99 +47,195 @@ const SONG_STATE_META: Record<string, { it: string; en: string; cls: string; ico
   },
 };
 
+const GENRE_META: Record<string, { it: string; en: string; cls: string; icon: React.ReactNode; showBpm: boolean }> = {
+  edm: {
+    it: "EDM / House",
+    en: "EDM / House",
+    cls: "border-cyan-400/50 bg-cyan-500/20 text-cyan-100",
+    icon: <Disc3 className="h-3.5 w-3.5" />,
+    showBpm: true,
+  },
+  hiphop: {
+    it: "Hip-Hop / Trap",
+    en: "Hip-Hop / Trap",
+    cls: "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-100",
+    icon: <Radio className="h-3.5 w-3.5" />,
+    showBpm: true,
+  },
+  rock: {
+    it: "Rock",
+    en: "Rock",
+    cls: "border-orange-400/55 bg-orange-500/20 text-orange-100",
+    icon: <Guitar className="h-3.5 w-3.5" />,
+    showBpm: true,
+  },
+  pop: {
+    it: "Pop / Indie",
+    en: "Pop / Indie",
+    cls: "border-emerald-400/50 bg-emerald-500/20 text-emerald-100",
+    icon: <Music2 className="h-3.5 w-3.5" />,
+    showBpm: true,
+  },
+  lofi: {
+    it: "Lo-Fi / Ambient",
+    en: "Lo-Fi / Ambient",
+    cls: "border-violet-400/50 bg-violet-500/20 text-violet-100",
+    icon: <Headphones className="h-3.5 w-3.5" />,
+    showBpm: false,
+  },
+  dialogue: {
+    it: "Dialogo / Voce",
+    en: "Dialogue / Speech",
+    cls: "border-amber-300/55 bg-amber-500/20 text-amber-100",
+    icon: <Mic className="h-3.5 w-3.5" />,
+    showBpm: false,
+  },
+};
+
 export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange }) => {
   const isIt = lang === "it";
   const bpm = Math.round(live?.bpm ?? 120);
   const barBeat = live?.bar_beat ?? 1;
   const stKey = live?.song_state ?? "groove";
   const stMeta = SONG_STATE_META[stKey] ?? SONG_STATE_META.groove;
+  const gKey = live?.genre_tag ?? "pop";
+  const gMeta = GENRE_META[gKey] ?? GENRE_META.pop;
+  const autoGenre = live?.audio_auto_genre ?? true;
+
+  const kickPct = Math.round(Math.min(1, live?.kick_energy ?? 0) * 100);
+  const snarePct = Math.round(Math.min(1, live?.snare_energy ?? 0) * 100);
+  const vocalPct = Math.round(Math.min(1, Math.max(live?.melody_energy ?? 0, live?.speech_confidence ?? 0)) * 100);
 
   return (
-    <div className="glass-tile flex flex-wrap items-center justify-between gap-3 px-3.5 py-2">
-      {/* Live BPM Pill + 4-Dot Visual Metronome */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div
-          data-tip="bpm_pill"
-          className="inline-flex items-center gap-2 rounded-full bg-slate-950/75 px-3 py-1 text-xs font-extrabold tabular-nums text-white ring-1 ring-white/15"
-        >
-          <span>{bpm} BPM</span>
-          <span className="text-[10px] font-semibold text-slate-400">• 4/4</span>
-          <span className="ml-1 inline-flex items-center gap-1">
-            {[1, 2, 3, 4].map((b) => {
-              const active = barBeat === b;
-              const downbeat = b === 1;
-              return (
-                <span
-                  key={b}
-                  className={`rounded-full transition-all duration-100 ${
-                    active
-                      ? downbeat
-                        ? "h-2.5 w-2.5 bg-amber-300 shadow-[0_0_10px_#fcd34d]"
-                        : "h-2 w-2 bg-cyan-300 shadow-[0_0_8px_#67e8f9]"
-                      : "h-1.5 w-1.5 bg-white/20"
-                  }`}
-                />
-              );
-            })}
+    <div className="glass-tile flex flex-col gap-2.5 px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Live BPM Pill + 4-Dot Visual Metronome */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            data-tip="bpm_pill"
+            className="inline-flex items-center gap-2 rounded-full bg-slate-950/75 px-3 py-1 text-xs font-extrabold tabular-nums text-white ring-1 ring-white/15"
+          >
+            <span>{bpm} BPM</span>
+            <span className="text-[10px] font-semibold text-slate-400">• 4/4</span>
+            <span className="ml-1 inline-flex items-center gap-1">
+              {[1, 2, 3, 4].map((b) => {
+                const active = barBeat === b;
+                const downbeat = b === 1;
+                return (
+                  <span
+                    key={b}
+                    className={`rounded-full transition-all duration-100 ${
+                      active
+                        ? downbeat
+                          ? "h-2.5 w-2.5 bg-amber-300 shadow-[0_0_10px_#fcd34d]"
+                          : "h-2 w-2 bg-cyan-300 shadow-[0_0_8px_#67e8f9]"
+                        : "h-1.5 w-1.5 bg-white/20"
+                    }`}
+                  />
+                );
+              })}
+            </span>
+          </div>
+
+          {/* Live Genre / Content Pill */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-all ${gMeta.cls}`}
+          >
+            {gMeta.icon}
+            {isIt ? gMeta.it : gMeta.en}
+            {gMeta.showBpm ? ` • ${bpm} BPM` : ""}
+          </span>
+
+          {/* Tap Tempo + Octave Buttons */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-tip="bpm_tap"
+              onClick={() => callApi("tap_tempo")}
+              className="studio-btn !px-3 !py-1 !text-[10.5px]"
+            >
+              Tap Tempo
+            </button>
+            <button
+              type="button"
+              data-tip="bpm_half"
+              onClick={() => callApi("scale_bpm", 0.5)}
+              className="studio-btn !px-2 !py-1 !text-[10.5px]"
+            >
+              ×½
+            </button>
+            <button
+              type="button"
+              data-tip="bpm_double"
+              onClick={() => callApi("scale_bpm", 2.0)}
+              className="studio-btn !px-2 !py-1 !text-[10.5px]"
+            >
+              ×2
+            </button>
+          </div>
+
+          {/* Dynamic Song-State Badge */}
+          <span
+            data-tip="song_state_badge"
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${stMeta.cls}`}
+          >
+            {stMeta.icon}
+            {isIt ? stMeta.it : stMeta.en}
           </span>
         </div>
 
-        {/* Tap Tempo + Octave Buttons */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-tip="bpm_tap"
-            onClick={() => callApi("tap_tempo")}
-            className="studio-btn !px-3 !py-1 !text-[10.5px]"
-          >
-            Tap Tempo
-          </button>
-          <button
-            type="button"
-            data-tip="bpm_half"
-            onClick={() => callApi("scale_bpm", 0.5)}
-            className="studio-btn !px-2 !py-1 !text-[10.5px]"
-          >
-            ×½
-          </button>
-          <button
-            type="button"
-            data-tip="bpm_double"
-            onClick={() => callApi("scale_bpm", 2.0)}
-            className="studio-btn !px-2 !py-1 !text-[10.5px]"
-          >
-            ×2
-          </button>
+        {/* Drop Sensitivity Slider */}
+        <div data-tip="drop_sensitivity" className="flex min-w-[190px] flex-1 items-center gap-2 sm:max-w-[240px]">
+          <span className="whitespace-nowrap text-[10.5px] font-semibold text-slate-300">
+            {isIt ? "Sensibilità Drop" : "Drop Sensitivity"}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={dropSens}
+            onChange={(e) => {
+              const v = +e.target.value;
+              onDropSensChange(v);
+              callApi("set_audio_options", { drop_sensitivity: v });
+            }}
+            className="flex-1"
+          />
+          <span className="w-8 text-right text-[11px] font-bold tabular-nums text-slate-100">{dropSens}%</span>
         </div>
-
-        {/* Dynamic Song-State Badge */}
-        <span
-          data-tip="song_state_badge"
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${stMeta.cls}`}
-        >
-          {stMeta.icon}
-          {isIt ? stMeta.it : stMeta.en}
-        </span>
       </div>
 
-      {/* Drop Sensitivity Slider */}
-      <div data-tip="drop_sensitivity" className="flex min-w-[190px] flex-1 items-center gap-2 sm:max-w-[240px]">
-        <span className="whitespace-nowrap text-[10.5px] font-semibold text-slate-300">
-          {isIt ? "Sensibilità Drop" : "Drop Sensitivity"}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={dropSens}
-          onChange={(e) => {
-            const v = +e.target.value;
-            onDropSensChange(v);
-            callApi("set_audio_options", { drop_sensitivity: v });
-          }}
-          className="flex-1"
+      {/* Live Instrument Indicators + Auto-Stile Genere Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-2">
+        <div className="flex flex-wrap items-center gap-3 text-[10.5px] font-semibold text-slate-300">
+          <div className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full transition-all ${live?.beat ? "bg-rose-400 shadow-[0_0_8px_#fb7185]" : "bg-rose-400/30"}`} />
+            <span>{isIt ? "Cassa" : "Kick"}</span>
+            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-75" style={{ width: `${kickPct}%` }} />
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full transition-all ${live?.snare ? "bg-cyan-300 shadow-[0_0_8px_#67e8f9]" : "bg-cyan-300/30"}`} />
+            <span>{isIt ? "Rullante" : "Snare"}</span>
+            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300 transition-all duration-75" style={{ width: `${snarePct}%` }} />
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full transition-all ${(live?.speech_confidence ?? 0) >= 0.58 ? "bg-amber-300 shadow-[0_0_8px_#fcd34d]" : "bg-emerald-400/40"}`} />
+            <span>{isIt ? "Voce / Melodia" : "Voice / Melody"}</span>
+            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-100" style={{ width: `${vocalPct}%` }} />
+            </div>
+          </div>
+        </div>
+
+        <ToggleSwitch
+          checked={autoGenre}
+          onChange={(checked) => callApi("set_audio_options", { auto_genre: checked })}
+          label={isIt ? "Auto-Stile Genere" : "Auto-Genre Style"}
         />
-        <span className="w-8 text-right text-[11px] font-bold tabular-nums text-slate-100">{dropSens}%</span>
       </div>
     </div>
   );

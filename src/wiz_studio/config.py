@@ -210,6 +210,7 @@ class AppConfig:
     audio_sensitivity: float = 1.35
     audio_beat_boost: float = 0.55
     audio_drop_sensitivity: int = 70  # 0..100% DROP surge detector sensitivity
+    audio_auto_genre: bool = True  # Auto-adapt lighting style to detected genre/dialogue
     audio_device_name: str = ""
     active_profile: str = "Vetro Satinato Giallo (Copertura Totale)"
     profiles: dict[str, dict[str, Any]] = field(

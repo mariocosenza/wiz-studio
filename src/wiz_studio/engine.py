@@ -196,6 +196,9 @@ class VideoAudioFusion:
         snare_active: bool = False,
         bass_energy: float = 0.0,
         soft_knee_boost_pct: float = DEFAULT_HEADROOM_PCT,
+        genre_tag: str = "pop",
+        speech_confidence: float = 0.0,
+        auto_genre: bool = True,
         now: float | None = None,
     ) -> BulbFrame:
         now = time.monotonic() if now is None else now
@@ -245,8 +248,15 @@ class VideoAudioFusion:
             if self._flash_env < 0.01:
                 self._flash_env = 0.0
 
-        # Quiet vocals / Breakdown -> organic ~0.35 Hz breathing (12%..75% of target_cap)
-        if song_state == "breakdown" and not hit:
+        # Quiet vocals / Breakdown OR spoken Dialogue -> gentle flicker-free breath
+        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.58:
+            # Warm syllable-synced vocal breath (±12% around calm midtone — zero nightclub strobing!)
+            mid_base = max(24.0, min(62.0, nom_cap * 0.58))
+            syl_delta = ((0.5 * (self._env_l + self._env_r)) - 0.35) * (0.24 * mid_base)
+            vocal_dim = max(12.0, min(nom_cap, mid_base + max(-mid_base * 0.12, min(mid_base * 0.12, syl_delta))))
+            l_dim_raw = vocal_dim
+            r_dim_raw = vocal_dim
+        elif song_state == "breakdown" and not hit:
             breath_wave = 0.5 + 0.5 * math.sin(2.0 * math.pi * self.BREATH_HZ * now)
             l_mod = 0.65 * breath_wave + 0.35 * self._env_l
             r_mod = 0.65 * breath_wave + 0.35 * self._env_r
@@ -347,6 +357,14 @@ class StudioEngine:
         self._bar_beat = 1
         self._song_state = "groove"
         self._drop_impact = False
+        self._genre_tag = "pop"
+        self._kick_energy = 0.0
+        self._snare_energy = 0.0
+        self._melody_energy = 0.0
+        self._speech_conf = 0.0
+        self._hihat_density = 0.0
+        self._sub_sustain = 0.0
+        self._harmonic_ratio = 0.0
         self._audio_err = ""
         self._audio_dev = "Standby"
         self._screen_ms = 0.0
@@ -636,6 +654,7 @@ class StudioEngine:
                     fixture_mode=cfg.fixture_mode,
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
+                    auto_genre=cfg.audio_auto_genre,
                 )
                 if cfg.backlight_immersivo:
                     # Gentle cinema breathing envelope (12%-38%, ±8% swell max)
@@ -668,6 +687,14 @@ class StudioEngine:
                 self._bar_beat = snap.bar_beat
                 self._song_state = snap.song_state
                 self._drop_impact = snap.drop_impact
+                self._genre_tag = snap.genre_tag
+                self._kick_energy = snap.kick_energy
+                self._snare_energy = snap.snare_energy
+                self._melody_energy = snap.melody_energy
+                self._speech_conf = snap.speech_confidence
+                self._hihat_density = snap.hihat_density
+                self._sub_sustain = snap.sub_sustain
+                self._harmonic_ratio = snap.harmonic_ratio
                 self._audio_dev = snap.device_name
                 self._audio_err = self.audio_engine.error_message
             elif mode == "video_audio":
@@ -706,6 +733,7 @@ class StudioEngine:
                     fixture_mode=cfg.fixture_mode,
                     drop_sensitivity=cfg.audio_drop_sensitivity / 100.0,
                     lead_delay_ms=0.0 if cfg.demo_mode else lead_ms,
+                    auto_genre=cfg.audio_auto_genre,
                 )
                 self._left_bands = np.round(asnap.left_bands, 3).tolist()
                 self._right_bands = np.round(asnap.right_bands, 3).tolist()
@@ -718,6 +746,14 @@ class StudioEngine:
                 self._bar_beat = asnap.bar_beat
                 self._song_state = asnap.song_state
                 self._drop_impact = asnap.drop_impact
+                self._genre_tag = asnap.genre_tag
+                self._kick_energy = asnap.kick_energy
+                self._snare_energy = asnap.snare_energy
+                self._melody_energy = asnap.melody_energy
+                self._speech_conf = asnap.speech_confidence
+                self._hihat_density = asnap.hihat_density
+                self._sub_sustain = asnap.sub_sustain
+                self._harmonic_ratio = asnap.harmonic_ratio
                 self._audio_dev = asnap.device_name
                 self._audio_err = self.audio_engine.error_message
                 if sf is not None:
@@ -739,6 +775,9 @@ class StudioEngine:
                         snare_active=asnap.snare_active,
                         bass_energy=asnap.bass_energy,
                         soft_knee_boost_pct=18.0,
+                        genre_tag=asnap.genre_tag,
+                        speech_confidence=asnap.speech_confidence,
+                        auto_genre=cfg.audio_auto_genre,
                         now=t,
                     )
                 else:
@@ -1002,6 +1041,15 @@ class StudioEngine:
                 "bar_beat": self._bar_beat,
                 "song_state": self._song_state,
                 "drop_impact": self._drop_impact,
+                "genre_tag": self._genre_tag,
+                "kick_energy": round(self._kick_energy, 3),
+                "snare_energy": round(self._snare_energy, 3),
+                "melody_energy": round(self._melody_energy, 3),
+                "speech_confidence": round(self._speech_conf, 3),
+                "hihat_density": round(self._hihat_density, 3),
+                "sub_sustain": round(self._sub_sustain, 3),
+                "harmonic_ratio": round(self._harmonic_ratio, 3),
+                "audio_auto_genre": self.cfg.audio_auto_genre,
                 "audio_dev": self._audio_dev,
                 "audio_err": self._audio_err,
                 "screen_ms": self._screen_ms,
@@ -1338,6 +1386,8 @@ class StudioEngine:
                 self.cfg.audio_beat_boost = max(0.0, min(1.0, float(opts["beat_boost"])))
             if "drop_sensitivity" in opts:
                 self.cfg.audio_drop_sensitivity = max(0, min(100, int(opts["drop_sensitivity"])))
+            if "auto_genre" in opts:
+                self.cfg.audio_auto_genre = bool(opts["auto_genre"])
             self.cfg.save()
         if restart_dev:
             self.audio_engine.stop()

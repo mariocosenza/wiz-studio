@@ -1043,10 +1043,11 @@ def test_audio_bpm_autocorr_tap_tempo_and_song_states():
         bpm = eng.tap_tempo(now=10.0 + i * 0.5)
     assert 118.0 <= bpm <= 122.0 and eng._bpm_confidence >= 0.9
 
-    # 2. Octave scaling clamped to 65..185 BPM
-    assert eng.scale_bpm(0.5) == 60.0 or 65.0 <= eng.scale_bpm(0.5) <= 66.0
-    assert eng.scale_bpm(2.0) >= 128.0
-    assert eng.scale_bpm(10.0) == 185.0
+    # 2. Octave scaling clamped to 60..190 BPM (120 -> 60 -> 120)
+    assert eng.scale_bpm(0.5) == 60.0
+    assert eng.scale_bpm(2.0) == 120.0
+    assert eng.scale_bpm(2.0) == 190.0
+    assert eng.scale_bpm(10.0) == 190.0
 
     # 3. Autocorrelation locks onto synthetic 120 BPM onset envelope (pulse every 0.5s)
     eng2 = AudioSyncEngine()
@@ -1525,3 +1526,144 @@ def test_weather_dry_sky_and_multistep_radar_scale():
     r_storm = ws.sample_radar_frame(t=1.0, sim_radar_mmh=17.5)
     assert r_dry == d1
     assert r_storm.left_rgb != r_dry.left_rgb
+
+
+def test_audio_genre_classifier_dialogue_and_instruments():
+    from wiz_studio.audio_sync import AudioSyncEngine
+    from wiz_studio.engine import VideoAudioFusion
+
+    # 1. Genre classifier cleanly separates all 6 lighting styles
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=120,
+            centroid_hz=1200,
+            bt_ratio=0.6,
+            perc_ratio=0.15,
+            harmonic_ratio=0.3,
+            sub_sustain=0.08,
+            hihat_density=0.0,
+            melody_energy=0.5,
+            speech_conf=0.72,
+        )
+        == "dialogue"
+    )
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=88,
+            centroid_hz=900,
+            bt_ratio=0.8,
+            perc_ratio=0.12,
+            harmonic_ratio=0.62,
+            sub_sustain=0.18,
+            hihat_density=0.05,
+            melody_energy=0.45,
+            speech_conf=0.1,
+        )
+        == "lofi"
+    )
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=86,
+            centroid_hz=1100,
+            bt_ratio=1.8,
+            perc_ratio=0.35,
+            harmonic_ratio=0.25,
+            sub_sustain=0.52,
+            hihat_density=0.35,
+            melody_energy=0.25,
+            speech_conf=0.05,
+        )
+        == "hiphop"
+    )
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=128,
+            centroid_hz=1400,
+            bt_ratio=1.45,
+            perc_ratio=0.42,
+            harmonic_ratio=0.28,
+            sub_sustain=0.30,
+            hihat_density=0.45,
+            melody_energy=0.30,
+            speech_conf=0.02,
+        )
+        == "edm"
+    )
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=112,
+            centroid_hz=1850,
+            bt_ratio=0.85,
+            perc_ratio=0.38,
+            harmonic_ratio=0.36,
+            sub_sustain=0.18,
+            hihat_density=0.30,
+            melody_energy=0.55,
+            speech_conf=0.05,
+        )
+        == "rock"
+    )
+    assert (
+        AudioSyncEngine._classify_genre(
+            bpm=110,
+            centroid_hz=1300,
+            bt_ratio=1.0,
+            perc_ratio=0.22,
+            harmonic_ratio=0.38,
+            sub_sustain=0.20,
+            hihat_density=0.20,
+            melody_energy=0.32,
+            speech_conf=0.15,
+        )
+        == "pop"
+    )
+
+    # 2. Spoken dialogue suppresses nightclub strobing in VideoAudioFusion (±12% gentle breath)
+    vaf = VideoAudioFusion()
+    sf = BulbFrame((255, 190, 120), 65, (255, 190, 120), 65)
+    d_low = vaf.fuse(
+        sf,
+        left_audio_energy=0.0,
+        right_audio_energy=0.0,
+        beat_active=True,
+        drop_impact=False,
+        balance=0.5,
+        beat_boost=0.65,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=85,
+        genre_tag="dialogue",
+        speech_confidence=0.80,
+        auto_genre=True,
+        now=1.0,
+    )
+    d_hi = vaf.fuse(
+        sf,
+        left_audio_energy=0.9,
+        right_audio_energy=0.9,
+        beat_active=True,
+        drop_impact=False,
+        balance=0.5,
+        beat_boost=0.65,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=85,
+        genre_tag="dialogue",
+        speech_confidence=0.80,
+        auto_genre=True,
+        now=1.1,
+    )
+    # Stays calm & flicker-free within ±12% around midtone base (~49%), never blasting 95-100%
+    assert abs(d_hi.left_dimming - d_low.left_dimming) <= 14
+    assert d_hi.left_dimming <= 62
+
+    # 3. AudioSyncEngine exposes instrument telemetry & clamps BPM to 60..190
+    eng = AudioSyncEngine()
+    eng._bpm = 92.0
+    assert eng.scale_bpm(0.5) == 60.0
+    assert eng.scale_bpm(4.0) == 190.0
+    snap = eng.analyze(auto_genre=True, now=5.0)
+    assert snap.genre_tag in {"edm", "hiphop", "rock", "pop", "lofi", "dialogue"}
+    assert 0.0 <= snap.kick_energy <= 1.0
+    assert 0.0 <= snap.speech_confidence <= 1.0
+    assert 0.0 <= snap.harmonic_ratio <= 1.0

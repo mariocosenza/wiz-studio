@@ -172,6 +172,15 @@ export interface LiveState {
   bar_beat?: number;
   song_state?: "breakdown" | "buildup" | "drop" | "rhythm_shift" | "groove";
   drop_impact?: boolean;
+  genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "dialogue";
+  kick_energy?: number;
+  snare_energy?: number;
+  melody_energy?: number;
+  speech_confidence?: number;
+  hihat_density?: number;
+  sub_sustain?: number;
+  harmonic_ratio?: number;
+  audio_auto_genre?: boolean;
   audio_dev: string;
   audio_err: string;
   screen_ms: number;
