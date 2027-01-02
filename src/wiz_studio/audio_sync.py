@@ -120,7 +120,7 @@ class AudioSnapshot:
     harmonic_sustain: float = 0.0
     speech_confidence: float = 0.0
     stereo_width: float = 0.0
-    genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | dialogue
+    genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | classical | dialogue
     is_silent: bool = False
 
 
@@ -160,6 +160,13 @@ _GENRE_PROFILES: dict[str, dict[str, float]] = {
     "rock": {"react_gain": 1.08, "decay_speed": 1.10, "hue_jump_scale": 1.10, "blend_rate": 0.64, "vocal_mode": 0.0},
     "pop": {"react_gain": 1.00, "decay_speed": 1.00, "hue_jump_scale": 1.00, "blend_rate": 0.45, "vocal_mode": 0.0},
     "lofi": {"react_gain": 0.60, "decay_speed": 0.50, "hue_jump_scale": 0.45, "blend_rate": 0.12, "vocal_mode": 0.0},
+    "classical": {
+        "react_gain": 0.55,
+        "decay_speed": 0.45,
+        "hue_jump_scale": 0.40,
+        "blend_rate": 0.10,
+        "vocal_mode": 0.0,
+    },
     "dialogue": {
         "react_gain": 0.35,
         "decay_speed": 0.40,
@@ -400,34 +407,29 @@ class AudioSyncEngine:
         hihat_energy: float = 0.0,
         harmonic_sustain: float = 0.0,
         air_ratio: float = 0.0,
+        stereo_width: float = 0.0,
         allow_dialogue: bool = True,
     ) -> str:
         """Classify live audio stream into lighting-actionable genre / content tag."""
-        # Zero-Drum Vocal Rule (video_audio only): clear voice with no kick/snare/808/hi-hats ignores fake syllable BPM
-        # Keep held singing notes (harmonic_sustain > 0.58) and heavy 808/hi-hat tracks routed to music genres
-        zero_drum_vocal = (
-            allow_dialogue
-            and (kick_energy < 0.12)
-            and (snare_energy < 0.12)
-            and (sub_sustain < 0.22)
-            and (sub_bass_ratio < 0.22)
-            and (hihat_density < 0.20)
-            and (melody_energy > 0.20)
-            and (harmonic_sustain <= 0.58)
-        )
-        if zero_drum_vocal and speech_conf >= 0.48:
-            return "dialogue"
+        # First-class Classical / Orchestral / Piano detection (works in BOTH Music & Video+Audio)
+        low_drums = (kick_energy < 0.25) and (snare_energy < 0.25)
+        is_classical_audio = low_drums and (stereo_width > 0.12 or harmonic_sustain >= 0.28)
+        if is_classical_audio and sub_sustain < 0.28:
+            return "classical"
 
-        # Weighted speech-cadence score evaluated FIRST in video_audio mode (never in Sync Musica)
-        # Disqualify strong sustained musical pitch (> 0.58) or locked high-bass beat grids
-        if (
-            allow_dialogue
-            and speech_conf >= 0.48
-            and harmonic_sustain <= 0.58
-            and bpm_confidence < 0.48
-            and sub_bass_ratio < 0.25
-        ):
-            return "dialogue"
+        # Dialogue / Speech strictly for narrow-band mono, non-sustained speech in video_audio mode
+        if allow_dialogue and speech_conf >= 0.48 and stereo_width <= 0.12 and harmonic_sustain < 0.28:
+            if (
+                kick_energy < 0.15
+                and snare_energy < 0.15
+                and sub_sustain < 0.22
+                and sub_bass_ratio < 0.22
+                and hihat_density < 0.20
+                and melody_energy > 0.12
+            ):
+                return "dialogue"
+            if bpm_confidence < 0.48 and sub_bass_ratio < 0.25:
+                return "dialogue"
 
         # Prioritize Rap / Hip-Hop / Trap (70-105 BPM or 135-175 BPM half-time)
         is_hh_tempo = (70.0 <= bpm <= 105.0) or (135.0 <= bpm <= 175.0)
@@ -828,7 +830,7 @@ class AudioSyncEngine:
         spec_r = np.abs(rfft(sig_r * self._window)) / (self.FFT_SIZE * 0.25)
         freqs = rfftfreq(self.FFT_SIZE, 1.0 / max(8000, sr))
 
-        # 16-band logarithmic pooling per side (20 Hz -> 16 kHz) in perceptual dB + +3 dB/oct tilt
+        # 16-band logarithmic pooling per side (20 Hz -> 16 kHz) in dB (-85..-18 dB) + +4 dB/oct tilt + **0.65
         raw_l = np.zeros(self.NUM_BANDS, dtype=np.float32)
         raw_r = np.zeros(self.NUM_BANDS, dtype=np.float32)
         n_vis = 16
@@ -843,19 +845,20 @@ class AudioSyncEngine:
                 mag_l = 0.5 * float(np.sqrt(np.mean(bl * bl))) + 0.5 * float(np.max(bl))
                 mag_r = 0.5 * float(np.sqrt(np.mean(br * br))) + 0.5 * float(np.max(br))
             else:
-                # Nearest bin fallback so ultra-low sub bands (< 23.4 Hz) are never dead zeros
                 nearest = int(np.argmin(np.abs(freqs - f_c)))
                 mag_l = float(spec_l[nearest])
                 mag_r = float(spec_r[nearest])
-            # Gentle +3 dB/octave pink-noise compensation relative to 100 Hz
-            tilt_db = max(-4.0, min(18.0, 3.0 * math.log2(max(20.0, f_c) / 100.0)))
-            db_l = 20.0 * math.log10(max(1e-7, mag_l * eff_gain)) + tilt_db
-            db_r = 20.0 * math.log10(max(1e-7, mag_r * eff_gain)) + tilt_db
-            # Map perceptual [-65 dB .. -6 dB] -> [0.0 .. 1.0]
-            nl = max(0.0, min(1.0, (db_l + 65.0) / 59.0))
-            nr = max(0.0, min(1.0, (db_r + 65.0) / 59.0))
-            raw_l[2 * i] = raw_l[2 * i + 1] = nl
-            raw_r[2 * i] = raw_r[2 * i + 1] = nr
+            # +4 dB/octave pink-noise compensation relative to 120 Hz
+            tilt_db = max(-6.0, min(22.0, 4.0 * math.log2(max(20.0, f_c) / 120.0)))
+            db_l = 20.0 * math.log10(max(1e-9, mag_l)) + tilt_db
+            db_r = 20.0 * math.log10(max(1e-9, mag_r)) + tilt_db
+            # Map [-85 dB .. -18 dB] -> [0.0 .. 1.0] with perceptual 0.65 power curve
+            nl = max(0.0, min(1.0, (db_l + 85.0) / 67.0))
+            nr = max(0.0, min(1.0, (db_r + 85.0) / 67.0))
+            val_l = math.pow(nl, 0.65)
+            val_r = math.pow(nr, 0.65)
+            raw_l[2 * i] = raw_l[2 * i + 1] = val_l
+            raw_r[2 * i] = raw_r[2 * i + 1] = val_r
 
         self._smooth_l_bands = np.where(
             raw_l > self._smooth_l_bands,
@@ -1081,20 +1084,25 @@ class AudioSyncEngine:
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
             vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
             eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
-            # Classical / Orchestral / Piano vs Spoken Dialogue when drums are absent:
-            # Wide stereo (> 0.18) OR sustained harmonic chords (>= 0.42) -> Classica / Ambient ("lofi"),
-            # NEVER Dialogo / Voce! Centered, choppy speech in video_audio -> Dialogo / Voce (>= 85%).
-            is_classical_like = (self._stereo_width > 0.18) or (self._harmonic_sustain >= 0.42)
-            if eff_vocal_e > 0.12 and kick_e < 0.15 and snare_e < 0.15:
-                if is_classical_like:
-                    self._speech_conf = self._speech_conf * 0.65
-                    raw_genre = "lofi"
-                elif eff_allow_dialogue:
-                    self._speech_conf = max(self._speech_conf, 0.85)
-                    self._bpm_confidence = 0.0
-                    raw_genre = "dialogue"
-                else:
-                    raw_genre = "lofi"
+            # First-class Classica / Orchestrale vs narrow-band mono Dialogo / Voce:
+            # Low drums (< 0.25) + (wide stereo > 0.12 OR harmonic_sustain >= 0.28) -> "classical"
+            # Narrow mono (<= 0.12) + choppy speech (< 0.28) in video_audio -> "dialogue" (>= 85%)
+            low_drums = (kick_e < 0.25) and (snare_e < 0.25)
+            is_classical_like = low_drums and (self._stereo_width > 0.12 or self._harmonic_sustain >= 0.28)
+            if is_classical_like and self._sub_sustain < 0.28:
+                self._speech_conf = self._speech_conf * 0.60
+                raw_genre = "classical"
+            elif (
+                eff_allow_dialogue
+                and eff_vocal_e > 0.12
+                and kick_e < 0.15
+                and snare_e < 0.15
+                and self._stereo_width <= 0.12
+                and self._harmonic_sustain < 0.28
+            ):
+                self._speech_conf = max(self._speech_conf, 0.85)
+                self._bpm_confidence = 0.0
+                raw_genre = "dialogue"
             else:
                 raw_genre = self._classify_genre(
                     bpm=self._bpm,
@@ -1114,6 +1122,7 @@ class AudioSyncEngine:
                     hihat_energy=hihat_e,
                     harmonic_sustain=self._harmonic_sustain,
                     air_ratio=air_ratio,
+                    stereo_width=self._stereo_width,
                     allow_dialogue=eff_allow_dialogue,
                 )
             self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
@@ -1251,13 +1260,13 @@ class AudioSyncEngine:
             self._target_l_rgb, self._target_r_rgb = warm_l, warm_r
             raw_l_dim = max(36.0, min(60.0, 48.0 + max(-12.0, min(12.0, syl_mod))))
             raw_r_dim = raw_l_dim
-        elif auto_genre and self._genre_tag == "lofi":
-            # Ultra-smooth ~600ms warm golden / emerald / twilight waves (zero harsh flashing)
-            w = 0.5 + 0.5 * math.sin(now * 0.65)
-            self._target_l_rgb = lerp_rgb_oklab((255, 188, 92), (62, 188, 152), w)
-            self._target_r_rgb = lerp_rgb_oklab((118, 92, 205), (255, 168, 86), w)
-            raw_l_dim = 34.0 + 36.0 * max(melody_e, w * 0.65)
-            raw_r_dim = 34.0 + 36.0 * max(melody_e, (1.0 - w) * 0.65)
+        elif auto_genre and self._genre_tag in ("lofi", "classical"):
+            # Smooth expressive harmonic waves (warm gold / amber / emerald / twilight)
+            w = 0.5 + 0.5 * math.sin(now * 0.55)
+            self._target_l_rgb = lerp_rgb_oklab((255, 192, 96), (72, 186, 168), w)
+            self._target_r_rgb = lerp_rgb_oklab((124, 96, 214), (255, 174, 88), w)
+            raw_l_dim = 32.0 + 42.0 * max(melody_e, w * 0.65)
+            raw_r_dim = 32.0 + 42.0 * max(melody_e, (1.0 - w) * 0.65)
         elif mode == "bass_treble":
             # Drums & Melody Split: Left = Kick + Sub-Bass, Right = Snare / Hi-Hat / Lead Melody
             base_l = colors[self._palette_idx_l % n_col]
@@ -1302,7 +1311,7 @@ class AudioSyncEngine:
             if vm >= 0.99:
                 raw_l_dim = max(36.0, min(60.0, 48.0 + max(-12.0, min(12.0, (self._speech_energy_ema - 0.35) * 24.0))))
                 raw_r_dim = raw_l_dim
-        elif auto_genre and self._genre_tag == "lofi":
+        elif auto_genre and self._genre_tag in ("lofi", "classical"):
             blend = gprof["blend_rate"]
         elif self._song_state == "breakdown":
             raw_l_dim = max(25.0, min(52.0, raw_l_dim * 0.65))

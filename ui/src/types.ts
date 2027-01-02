@@ -173,7 +173,7 @@ export interface LiveState {
   song_state?: "silence" | "breakdown" | "buildup" | "drop" | "rhythm_shift" | "groove";
   drop_impact?: boolean;
   audio_silent?: boolean;
-  genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "dialogue";
+  genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "classical" | "dialogue";
   kick_energy?: number;
   snare_energy?: number;
   melody_energy?: number;

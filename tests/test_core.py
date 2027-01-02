@@ -1554,7 +1554,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         )
         == "dialogue"
     )
-    # In pure Sync Musica mode (allow_dialogue=False), dialogue is NEVER emitted (soft vocals -> lofi/pop)
+    # In pure Sync Musica mode (allow_dialogue=False), dialogue is NEVER emitted
     assert (
         AudioSyncEngine._classify_genre(
             bpm=100,
@@ -1574,9 +1574,9 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             air_ratio=0.06,
             allow_dialogue=False,
         )
-        == "lofi"
+        == "classical"
     )
-    # Held vocal notes (harmonic_sustain >= 0.35) MUST disqualify dialogue even in video_audio mode
+    # Held vocal notes / classical sustain (harmonic_sustain >= 0.28) -> "classical", NEVER dialogue!
     assert (
         AudioSyncEngine._classify_genre(
             bpm=100,
@@ -1596,7 +1596,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             air_ratio=0.06,
             allow_dialogue=True,
         )
-        == "lofi"
+        == "classical"
     )
     # Rap/music with strong speech_conf MUST be disqualified from dialogue when bass/beat/hi-hats exist
     assert (
@@ -1679,12 +1679,12 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         td += 0.1
     assert ed._genre_tag == "dialogue"
 
-    # Zero-drum vocal rule (podcast: kick=0%, snare=0%, vocal=75%, fake 104 BPM lock)
+    # Zero-drum vocal rule (podcast: kick=0%, snare=0%, vocal=75%, choppy sustain < 0.28, fake 104 BPM lock)
     s_pod = AudioSyncEngine._compute_raw_speech_confidence(
         syllable_mod=0.35,
         vocal_to_sub_ratio=4.0,
         bpm_confidence=0.82,  # fake syllable-rate lock MUST be ignored!
-        harmonic_sustain=0.30,
+        harmonic_sustain=0.22,
         rms_avg=0.05,
         allow_dialogue=True,
         kick_energy=0.0,
@@ -1705,6 +1705,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             speech_conf=s_pod,
             kick_energy=0.0,
             snare_energy=0.0,
+            harmonic_sustain=0.22,
             bpm_confidence=0.82,
             allow_dialogue=True,
         )
@@ -1744,7 +1745,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
             hihat_density=0.0,
             melody_energy=0.45,
             speech_conf=0.48,
-            harmonic_sustain=0.30,
+            harmonic_sustain=0.20,
             bpm_confidence=0.20,
             sub_bass_ratio=0.08,
             allow_dialogue=True,
@@ -1923,7 +1924,7 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     assert snap_p.bpm_confidence == 0.0
     assert snap_p.genre_tag == "dialogue"
 
-    # B) Wide-stereo sustained classical/piano chord in video_audio -> Classica/Ambient ("lofi"), NEVER dialogue!
+    # B) Wide-stereo sustained classical/piano chord in video_audio -> "classical", NEVER dialogue!
     ec = AudioSyncEngine()
     ec.set_mode("video_audio")
     ec._sample_rate = 48000
@@ -1938,17 +1939,19 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         ec._push_stereo(chord_l, chord_r)
         snap_c = ec.analyze(now=ts_c)
         ts_c += 0.1
-    assert snap_c.stereo_width > 0.18
-    assert snap_c.genre_tag == "lofi"
+    assert snap_c.stereo_width > 0.12
+    assert snap_c.genre_tag == "classical"
     assert snap_c.genre_tag != "dialogue"
 
-    # C) Broadband signal lights up multiple log-dB bands (not just 1 single spike!)
+    # C) Broadband signal at moderate WASAPI level lights up rich wave across log-dB bands
     rng_sp = np.random.default_rng(12)
-    broad = (rng_sp.standard_normal(2048) * 0.05).astype(np.float32)
-    ec._push_stereo(broad, broad)
-    snap_sp = ec.analyze(now=ts_c)
+    broad = (rng_sp.standard_normal(2048) * 0.015).astype(np.float32)
+    for _ in range(5):
+        ec._push_stereo(broad, broad)
+        snap_sp = ec.analyze(now=ts_c)
+        ts_c += 0.05
     active_bars = int(np.sum(snap_sp.left_bands > 0.25))
-    assert active_bars >= 16  # Rich balanced wave across the spectrum!
+    assert active_bars >= 16  # Rich balanced wave across the spectrum even at moderate volume!
 
     # Same choppy signal in pure Sync Musica mode MUST NEVER trigger dialogue
     em = AudioSyncEngine()

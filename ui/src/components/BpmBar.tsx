@@ -83,10 +83,17 @@ const GENRE_META: Record<string, { it: string; en: string; cls: string; icon: Re
     showBpm: true,
   },
   lofi: {
-    it: "Classica / Ambient",
-    en: "Classical / Ambient",
+    it: "Lo-Fi / Ambient",
+    en: "Lo-Fi / Ambient",
     cls: "border-violet-400/50 bg-violet-500/20 text-violet-100",
     icon: <Headphones className="h-3.5 w-3.5" />,
+    showBpm: false,
+  },
+  classical: {
+    it: "Classica / Orchestrale",
+    en: "Classical / Orchestral",
+    cls: "border-amber-300/55 bg-amber-500/20 text-amber-100",
+    icon: <Music2 className="h-3.5 w-3.5" />,
     showBpm: false,
   },
   dialogue: {
