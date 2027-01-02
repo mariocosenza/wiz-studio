@@ -1617,46 +1617,65 @@ def test_audio_genre_classifier_dialogue_and_instruments():
         )
         == "hiphop"
     )
-    # Strict _compute_raw_speech_confidence disqualifies dialogue on any music cue
+    # Strict weighted speech-cadence score: movie dialogue passes, singing/rap/music disqualified
+    # 1) Movie dialogue over light ambience -> >= 0.55
+    s_movie = AudioSyncEngine._compute_raw_speech_confidence(
+        syllable_mod=0.70,
+        vocal_to_sub_ratio=4.2,
+        bpm_confidence=0.15,
+        harmonic_sustain=0.25,
+        rms_avg=0.05,
+        allow_dialogue=True,
+    )
+    assert s_movie >= 0.55
+
+    # 2) Held singing note (harmonic_sustain > 0.58) receives -0.35 penalty -> < 0.55
+    s_sing = AudioSyncEngine._compute_raw_speech_confidence(
+        syllable_mod=0.45,
+        vocal_to_sub_ratio=3.2,
+        bpm_confidence=0.20,
+        harmonic_sustain=0.75,
+        rms_avg=0.05,
+        allow_dialogue=True,
+    )
+    assert s_sing < 0.55
+
+    # 3) Rap / Hip-Hop (low vocal/sub ratio + strong drum grid) -> < 0.55
+    s_rap = AudioSyncEngine._compute_raw_speech_confidence(
+        syllable_mod=0.70,
+        vocal_to_sub_ratio=0.90,
+        bpm_confidence=0.72,
+        harmonic_sustain=0.25,
+        rms_avg=0.08,
+        allow_dialogue=True,
+    )
+    assert s_rap < 0.55
+
+    # 4) Pure Sync Musica mode (allow_dialogue=False) -> strictly 0.0
     assert (
         AudioSyncEngine._compute_raw_speech_confidence(
-            speech_focus=0.95,
             syllable_mod=0.90,
-            sub_bass_ratio=0.22,
-            bpm_confidence=0.10,
-            hihat_energy=0.05,
-            hihat_density=0.05,
-            pause_ratio=0.30,
+            vocal_to_sub_ratio=5.0,
+            bpm_confidence=0.05,
+            harmonic_sustain=0.10,
             rms_avg=0.05,
+            allow_dialogue=False,
         )
-        < 0.50
+        == 0.0
     )
-    assert (
-        AudioSyncEngine._compute_raw_speech_confidence(
-            speech_focus=0.95,
-            syllable_mod=0.90,
-            sub_bass_ratio=0.05,
-            bpm_confidence=0.55,
-            hihat_energy=0.05,
-            hihat_density=0.05,
-            pause_ratio=0.30,
-            rms_avg=0.05,
-        )
-        < 0.50
-    )
-    assert (
-        AudioSyncEngine._compute_raw_speech_confidence(
-            speech_focus=0.95,
-            syllable_mod=0.90,
-            sub_bass_ratio=0.05,
-            bpm_confidence=0.10,
-            hihat_energy=0.05,
-            hihat_density=0.05,
-            pause_ratio=0.05,
-            rms_avg=0.05,
-        )
-        < 0.50
-    )
+
+    # 5) Dialogue dwell >= 2.2s triggers dialogue cleanly and cross-fades over 750ms
+    ed = AudioSyncEngine()
+    ed._genre_tag = "pop"
+    td = 10.0
+    for _ in range(15):  # 1.5s < 2.2s dwell
+        ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
+        td += 0.1
+    assert ed._genre_tag == "pop"
+    for _ in range(30):  # well past 2.2s dwell
+        ed._update_genre_hysteresis("dialogue", now=td, dt=0.1)
+        td += 0.1
+    assert ed._genre_tag == "dialogue"
     # Half-time Trap (148 BPM with 808 + hi-hats) classifies cleanly as hiphop
     assert (
         AudioSyncEngine._classify_genre(

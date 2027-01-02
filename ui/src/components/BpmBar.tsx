@@ -137,13 +137,23 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
             </span>
           </div>
 
-          {/* Live Genre / Content Pill */}
+          {/* Live Genre / Content Pill (with live Dialogo confidence % tooltip) */}
           <span
+            title={
+              isIt
+                ? `Confidenza Dialogo: ${Math.round((live?.speech_confidence ?? 0) * 100)}% • BPM lock: ${Math.round((live?.bpm_conf ?? 0) * 100)}%`
+                : `Dialogue confidence: ${Math.round((live?.speech_confidence ?? 0) * 100)}% • BPM lock: ${Math.round((live?.bpm_conf ?? 0) * 100)}%`
+            }
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-all ${gMeta.cls}`}
           >
             {gMeta.icon}
             {isIt ? gMeta.it : gMeta.en}
             {gMeta.showBpm ? ` • ${bpm} BPM` : ""}
+            {live?.mode === "video_audio" && (
+              <span className="ml-0.5 rounded-full bg-black/25 px-1.5 py-0.5 text-[9.5px] font-semibold tabular-nums opacity-90">
+                {isIt ? "Voce" : "Speech"} {Math.round((live?.speech_confidence ?? 0) * 100)}%
+              </span>
+            )}
           </span>
 
           {/* Tap Tempo + Octave Buttons */}

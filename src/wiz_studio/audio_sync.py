@@ -391,19 +391,15 @@ class AudioSyncEngine:
         allow_dialogue: bool = True,
     ) -> str:
         """Classify live audio stream into lighting-actionable genre / content tag."""
-        # Strict spoken-dialogue gate (ONLY in video_audio mode; singing disqualified by harmonic_sustain)
-        is_pure_speech = (
+        # Weighted speech-cadence score trigger (ONLY in video_audio mode; never in Sync Musica)
+        # Disqualify strong sustained musical pitch (> 0.58) or locked high-bass beat grids
+        if (
             allow_dialogue
-            and speech_conf >= 0.50
-            and harmonic_sustain < 0.35
-            and sub_bass_ratio < 0.14
-            and bpm_confidence < 0.30
-            and air_ratio < 0.14
-            and hihat_energy < 0.16
-            and hihat_density < 0.20
-            and pause_ratio >= 0.20
-        )
-        if is_pure_speech:
+            and speech_conf >= 0.55
+            and harmonic_sustain <= 0.58
+            and bpm_confidence < 0.48
+            and sub_bass_ratio < 0.25
+        ):
             return "dialogue"
 
         # Prioritize Rap / Hip-Hop / Trap (70-105 BPM or 135-175 BPM half-time)
@@ -423,8 +419,9 @@ class AudioSyncEngine:
         return "pop"
 
     def _update_genre_hysteresis(self, candidate: str, now: float, dt: float) -> str:
-        """Exponential ~4s confidence accumulator + dwell timer (3.5s music / 5.0s dialogue)."""
-        alpha = 1.0 - math.exp(-dt / 4.0)
+        """Sticky confidence accumulator + dwell timer (2.2s dialogue / 3.5s music) & 750ms fade."""
+        tau = 1.6 if candidate == "dialogue" else 4.0
+        alpha = 1.0 - math.exp(-dt / tau)
         for k in _GENRE_PROFILES:
             target = 1.0 if k == candidate else 0.0
             self._genre_scores[k] = self._genre_scores.get(k, 0.0) * (1.0 - alpha) + target * alpha
@@ -435,7 +432,7 @@ class AudioSyncEngine:
             self._candidate_since = now
 
         if top_genre != self._genre_tag:
-            required_dwell = 5.0 if top_genre == "dialogue" else 3.5
+            required_dwell = 2.2 if top_genre == "dialogue" else 3.5
             if (now - self._candidate_since) >= required_dwell:
                 self._prev_genre_profile = self._current_genre_profile(now)
                 self._target_genre_profile = dict(_GENRE_PROFILES[top_genre])
@@ -456,36 +453,42 @@ class AudioSyncEngine:
     @staticmethod
     def _compute_raw_speech_confidence(
         *,
-        speech_focus: float,
         syllable_mod: float,
-        sub_bass_ratio: float,
-        bpm_confidence: float,
-        hihat_energy: float,
-        hihat_density: float,
-        pause_ratio: float,
-        rms_avg: float,
+        vocal_to_sub_ratio: float = 0.0,
+        bpm_confidence: float = 0.0,
         harmonic_sustain: float = 0.0,
-        air_ratio: float = 0.0,
+        rms_avg: float = 0.0,
         allow_dialogue: bool = True,
+        # Kept optional for backwards-compatible keyword callers
+        speech_focus: float = 0.0,
+        sub_bass_ratio: float = 0.0,
+        hihat_energy: float = 0.0,
+        hihat_density: float = 0.0,
+        pause_ratio: float = 0.0,
+        air_ratio: float = 0.0,
     ) -> float:
-        """Compute speech confidence strictly gated against music, singing, beats, 808 bass & air treble."""
+        """Weighted continuous speech-cadence score (0.0..1.0) for movie/YouTube dialogue.
+
+        - +0.45: syllable modulation (3-6 Hz in 300 Hz - 3.2 kHz)
+        - +0.30: vocal band dominance (> 2.8x sub-bass energy)
+        - +0.25: lack of strong drum grid (bpm_confidence < 0.48)
+        - -0.35: penalty when strong sustained singing pitch (harmonic_sustain > 0.58)
+        Strictly 0.0 when allow_dialogue=False (Sync Musica mode).
+        """
         if not allow_dialogue or rms_avg < 0.0008:
             return 0.0
-        base = speech_focus * (0.45 + 0.55 * syllable_mod)
-        # Hard singing & music disqualifiers (never exceed 0.5)
-        if harmonic_sustain >= 0.35:
-            return min(base, 0.22)
-        if sub_bass_ratio >= 0.14:
-            return min(base, 0.20)
-        if bpm_confidence >= 0.30:
-            return min(base, 0.20)
-        if air_ratio >= 0.14:
-            return min(base, 0.24)
-        if hihat_energy >= 0.16 or hihat_density >= 0.20:
-            return min(base, 0.25)
-        if pause_ratio < 0.20:
-            return min(base, 0.30)
-        return max(0.0, min(1.0, base))
+
+        # If caller supplied legacy sub_bass_ratio without vocal_to_sub_ratio, derive rough ratio
+        v2s = vocal_to_sub_ratio
+        if v2s <= 0.0 and sub_bass_ratio > 0.0:
+            v2s = max(0.0, (speech_focus / max(0.05, sub_bass_ratio)) * 0.5)
+
+        syl_term = 0.45 * max(0.0, min(1.0, float(syllable_mod)))
+        dom_term = 0.30 if v2s > 2.8 else 0.30 * max(0.0, (v2s - 1.0) / 1.8)
+        grid_term = 0.25 if bpm_confidence < 0.48 else 0.0
+        sustain_penalty = -0.35 if harmonic_sustain > 0.58 else 0.0
+
+        return max(0.0, min(1.0, syl_term + dom_term + grid_term + sustain_penalty))
 
     @property
     def is_running(self) -> bool:
@@ -746,8 +749,8 @@ class AudioSyncEngine:
         hihat_mask = (freqs >= 5000.0) & (freqs <= 10000.0)
         # 3) Lead Vocals & Melodic Instruments (250 Hz - 2.2 kHz)
         mid_mask = (freqs >= 250.0) & (freqs <= 2200.0)
-        # 4) Spoken Dialogue Band (300 Hz - 3.4 kHz)
-        speech_mask = (freqs >= 300.0) & (freqs <= 3400.0)
+        # 4) Spoken Dialogue Band (300 Hz - 3.2 kHz)
+        speech_mask = (freqs >= 300.0) & (freqs <= 3200.0)
 
         mag_kick = mono[kick_mask] * eff_gain
         mag_sub808 = mono[sub808_mask] * eff_gain
@@ -871,8 +874,10 @@ class AudioSyncEngine:
         air_mask = freqs > 4000.0
         air_ratio = float(np.sum(mono[air_mask] * eff_gain)) / total_spec_e if np.any(air_mask) else 0.0
 
-        # Spoken Dialogue Detector (ONLY enabled in video_audio mode; voice/mid gain reduced by 35%)
+        # Spoken Dialogue Detector (ONLY enabled in video_audio mode; weighted speech-cadence score)
         speech_e = float(np.mean(mono[speech_mask] * eff_gain)) if np.any(speech_mask) else 0.0
+        kick_mean_e = float(np.mean(mag_kick)) if mag_kick.size else 0.0
+        vocal_to_sub_ratio = speech_e / max(1e-5, kick_mean_e)
         full_e = float(np.mean(mono * eff_gain)) + 1e-6
         speech_focus = max(0.0, min(1.0, (speech_e / full_e) / 2.2))
         self._speech_energy_ema = self._speech_energy_ema * 0.78 + min(1.0, speech_e * (2.2 * 0.65)) * 0.22
@@ -895,22 +900,17 @@ class AudioSyncEngine:
                 if np.any(syl_mask):
                     syl_p = float(np.mean(sspec[syl_mask]))
                     tot_p = float(np.mean(sspec)) + 1e-6
-                    syllable_mod = max(0.0, min(1.0, (syl_p / tot_p) * 0.55))
+                    syllable_mod = max(0.0, min(1.0, (syl_p / tot_p) * 0.68))
 
         raw_speech = self._compute_raw_speech_confidence(
-            speech_focus=speech_focus,
             syllable_mod=syllable_mod,
-            sub_bass_ratio=sub_bass_ratio,
+            vocal_to_sub_ratio=vocal_to_sub_ratio,
             bpm_confidence=self._bpm_confidence,
-            hihat_energy=hihat_e,
-            hihat_density=hihat_density,
-            pause_ratio=pause_ratio,
-            rms_avg=rms_avg,
             harmonic_sustain=self._harmonic_sustain,
-            air_ratio=air_ratio,
+            rms_avg=rms_avg,
             allow_dialogue=allow_dialogue,
         )
-        self._speech_conf = self._speech_conf * 0.86 + raw_speech * 0.14
+        self._speech_conf = self._speech_conf * 0.80 + raw_speech * 0.20
 
         # Weighted multi-band percussive onset curve (0.65 * kick_onset + 0.35 * snare_onset)
         onset_strength = 0.65 * kick_flux + 0.35 * snare_flux

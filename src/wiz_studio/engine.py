@@ -249,7 +249,7 @@ class VideoAudioFusion:
                 self._flash_env = 0.0
 
         # Quiet vocals / Breakdown OR spoken Dialogue -> gentle flicker-free breath
-        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.58:
+        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.55:
             # Warm syllable-synced vocal breath (±12% around calm midtone — zero nightclub strobing!)
             mid_base = max(24.0, min(62.0, nom_cap * 0.58))
             syl_delta = ((0.5 * (self._env_l + self._env_r)) - 0.35) * (0.24 * mid_base)
