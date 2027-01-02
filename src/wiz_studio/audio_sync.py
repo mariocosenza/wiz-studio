@@ -1051,26 +1051,37 @@ class AudioSyncEngine:
             self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
 
         if rms_avg >= 0.0005:
-            raw_genre = self._classify_genre(
-                bpm=self._bpm,
-                centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
-                bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
-                perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
-                harmonic_ratio=self._harmonic_ema,
-                sub_sustain=self._sub_sustain,
-                hihat_density=hihat_density,
-                melody_energy=melody_e,
-                speech_conf=self._speech_conf,
-                kick_energy=kick_e,
-                snare_energy=snare_e,
-                bpm_confidence=self._bpm_confidence,
-                sub_bass_ratio=sub_bass_ratio,
-                pause_ratio=pause_ratio,
-                hihat_energy=hihat_e,
-                harmonic_sustain=self._harmonic_sustain,
-                air_ratio=air_ratio,
-                allow_dialogue=eff_allow_dialogue,
-            )
+            # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
+            vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
+            eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
+            # Direct unconditional override for zero-drum speech (video_audio mode only):
+            # When clear voice is present without kick/snare, force speech_score >= 85%,
+            # clear fake syllable-rate BPM lock, and select "dialogue" candidate directly.
+            if eff_allow_dialogue and eff_vocal_e > 0.12 and kick_e < 0.15 and snare_e < 0.15:
+                self._speech_conf = max(self._speech_conf, 0.85)
+                self._bpm_confidence = 0.0
+                raw_genre = "dialogue"
+            else:
+                raw_genre = self._classify_genre(
+                    bpm=self._bpm,
+                    centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
+                    bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
+                    perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
+                    harmonic_ratio=self._harmonic_ema,
+                    sub_sustain=self._sub_sustain,
+                    hihat_density=hihat_density,
+                    melody_energy=melody_e,
+                    speech_conf=self._speech_conf,
+                    kick_energy=kick_e,
+                    snare_energy=snare_e,
+                    bpm_confidence=self._bpm_confidence,
+                    sub_bass_ratio=sub_bass_ratio,
+                    pause_ratio=pause_ratio,
+                    hihat_energy=hihat_e,
+                    harmonic_sustain=self._harmonic_sustain,
+                    air_ratio=air_ratio,
+                    allow_dialogue=eff_allow_dialogue,
+                )
             self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
 
         gprof = self._current_genre_profile(now)

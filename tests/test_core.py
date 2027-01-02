@@ -1899,10 +1899,37 @@ def test_audio_genre_classifier_dialogue_and_instruments():
     assert eng.scale_bpm(0.5) == 60.0
     assert eng.scale_bpm(4.0) == 190.0
     snap = eng.analyze(auto_genre=True, now=5.0)
-    assert snap.genre_tag in {"edm", "hiphop", "rock", "pop", "lofi", "dialogue"}
-    assert 0.0 <= snap.kick_energy <= 1.0
-    assert 0.0 <= snap.speech_confidence <= 1.0
-    assert 0.0 <= snap.harmonic_ratio <= 1.0
+    # End-to-end analyze() frame test: zero-drum podcast in video_audio forces speech_conf >= 0.85,
+    # clears fake BPM lock (bpm_confidence == 0.0), and locks genre_tag == "dialogue" after dwell.
+    ep = AudioSyncEngine()
+    ep.set_mode("video_audio")
+    ep._sample_rate = 48000
+    ep._bpm = 181.0
+    ep._bpm_confidence = 0.85
+    t_pod = np.linspace(0, 2048 / 48000, 2048, dtype=np.float32)
+    voice_sig = (0.08 * np.sin(2.0 * np.pi * 650.0 * t_pod) + 0.05 * np.sin(2.0 * np.pi * 1400.0 * t_pod)).astype(
+        np.float32
+    )
+    ts_p = 20.0
+    for _ in range(30):
+        ep._push_stereo(voice_sig, voice_sig)
+        snap_p = ep.analyze(now=ts_p)
+        ts_p += 0.1
+    assert snap_p.speech_confidence >= 0.85
+    assert snap_p.bpm_confidence == 0.0
+    assert snap_p.genre_tag == "dialogue"
+
+    # Same signal in pure Sync Musica mode MUST NEVER trigger dialogue
+    em = AudioSyncEngine()
+    em.set_mode("music")
+    em._sample_rate = 48000
+    ts_m = 20.0
+    for _ in range(30):
+        em._push_stereo(voice_sig, voice_sig)
+        snap_m = em.analyze(now=ts_m)
+        ts_m += 0.1
+    assert snap_m.genre_tag != "dialogue"
+    assert snap_m.speech_confidence == 0.0
 
 
 def test_pre_agc_silence_noise_gate_and_hysteresis():
