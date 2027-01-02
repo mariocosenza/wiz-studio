@@ -55,29 +55,29 @@ const SONG_STATE_META: Record<string, { it: string; en: string; cls: string; ico
 
 const GENRE_META: Record<string, { it: string; en: string; cls: string; icon: React.ReactNode; showBpm: boolean }> = {
   edm: {
-    it: "EDM / House",
-    en: "EDM / House",
+    it: "EDM / Electronic",
+    en: "EDM / Electronic",
     cls: "border-cyan-400/50 bg-cyan-500/20 text-cyan-100",
     icon: <Disc3 className="h-3.5 w-3.5" />,
     showBpm: true,
   },
   hiphop: {
-    it: "Hip-Hop / Trap",
-    en: "Hip-Hop / Trap",
+    it: "Hip-Hop / Rap / Trap",
+    en: "Hip-Hop / Rap / Trap",
     cls: "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-100",
     icon: <Radio className="h-3.5 w-3.5" />,
     showBpm: true,
   },
   rock: {
-    it: "Rock",
-    en: "Rock",
+    it: "Rock / Metal",
+    en: "Rock / Metal",
     cls: "border-orange-400/55 bg-orange-500/20 text-orange-100",
     icon: <Guitar className="h-3.5 w-3.5" />,
     showBpm: true,
   },
   pop: {
-    it: "Pop / Indie",
-    en: "Pop / Indie",
+    it: "Pop / Indie / Vocals",
+    en: "Pop / Indie / Vocals",
     cls: "border-emerald-400/50 bg-emerald-500/20 text-emerald-100",
     icon: <Music2 className="h-3.5 w-3.5" />,
     showBpm: true,
@@ -119,6 +119,8 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
   const mediaStatus = live?.media_status ?? "";
   const hideTitle = live?.hide_media_title ?? false;
   const classifierSrc = live?.classifier_source ?? "fallback";
+  const yamnetConfPct = Math.round(Math.min(1, Math.max(0, live?.yamnet_confidence ?? 0)) * 100);
+  const showYamnetPct = classifierSrc === "yamnet" && yamnetConfPct > 0 && !live?.audio_silent;
   const mediaLabel = [mediaArtist, mediaTitle].filter(Boolean).join(" – ");
   const hasMedia = mediaLabel.length > 0;
   const isPlaying = mediaStatus === "Playing";
@@ -177,7 +179,11 @@ export const BpmBar: React.FC<Props> = ({ live, lang, dropSens, onDropSensChange
           >
             {gMeta.icon}
             {isIt ? gMeta.it : gMeta.en}
-            {gMeta.showBpm ? ` • ${bpm} BPM` : ""}
+            {showYamnetPct
+              ? ` • ${yamnetConfPct}% AI`
+              : gMeta.showBpm
+                ? ` • ${bpm} BPM`
+                : ""}
             {live?.mode === "video_audio" && (
               <span className="ml-0.5 rounded-full bg-black/25 px-1.5 py-0.5 text-[9.5px] font-semibold tabular-nums opacity-90">
                 {isIt ? "Voce" : "Speech"} {Math.round((live?.speech_confidence ?? 0) * 100)}%

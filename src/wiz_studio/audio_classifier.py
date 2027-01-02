@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import base64
+import csv
 import json
+import math
 import subprocess
 import sys
 import threading
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import resample_poly
 
 MODEL_DIR = Path(__file__).resolve().parent / "models"
 YAMNET_MODEL_PATH = MODEL_DIR / "yamnet.onnx"
@@ -30,13 +33,16 @@ YAMNET_CSV_URL = (
 YAMNET_SAMPLE_RATE = 16000
 YAMNET_WINDOW_SAMPLES = 15600  # 0.975s @ 16 kHz
 
-# Verified AudioSet class indices from yamnet_class_map.csv
+YAMNET_MIN_BYTES = 10 * 1024 * 1024  # 10 MB sanity threshold for a valid YAMNet ONNX model
+
+# Verified AudioSet class indices from src/wiz_studio/models/yamnet_class_map.csv
+# (Note: Piano is grouped under Pop/Indie/Vocals so piano pop/ballads never bias Classical.)
 AUDIOSET_GROUPS: dict[str, tuple[int, ...]] = {
-    "classical": (232, 179, 148, 186, 188, 184),  # Classical, Orchestra, Piano, Violin, Cello, Bowed string
     "hiphop": (212, 31, 213),  # Hip hop music, Rapping, Beatboxing
-    "edm": (234, 240, 236, 235, 237, 242),  # Electronic, EDM, Techno, House, Dubstep, Trance
-    "rock": (214, 215, 136, 157),  # Rock, Heavy metal, Electric guitar, Drum kit
-    "pop": (211, 24, 249),  # Pop music, Singing, Vocal music
+    "edm": (234, 240, 236, 235, 242, 237, 153, 238),  # Electronic, EDM, Techno, House, Trance, Dubstep, Synth, DnB
+    "rock": (214, 215, 216, 217, 136, 137, 157, 159),  # Rock, Metal, Punk, Grunge, E-Guitar, Bass, Drum kit, Drum
+    "classical": (232, 179, 233, 186, 188),  # Classical music, Orchestra, Opera, Violin/fiddle, Cello
+    "pop": (211, 24, 249, 222, 227, 231, 138, 148),  # Pop, Singing, Vocal, Soul, Funk, Disco, Acoustic guitar, Piano
     "dialogue": (0, 2, 3),  # Speech, Conversation, Narration/monologue
 }
 AUDIOSET_MUSIC_IDX = 132
@@ -243,45 +249,68 @@ class YamnetResult:
 
 
 def resample_to_16k(mono: np.ndarray, src_rate: int) -> np.ndarray:
-    """Lightweight vectorized linear resampling to 16 kHz mono float32."""
+    """Anti-aliased polyphase resampling from stereo/mono WASAPI rate (e.g. 44.1/48 kHz) to 16 kHz float32."""
     if src_rate <= 0 or mono.size == 0:
         return np.zeros(0, dtype=np.float32)
+    sig = np.asarray(mono, dtype=np.float32)
     if src_rate == YAMNET_SAMPLE_RATE:
-        return mono.astype(np.float32, copy=False)
-    dst_len = max(1, int(round(mono.size * (float(YAMNET_SAMPLE_RATE) / float(src_rate)))))
-    x_old = np.linspace(0.0, 1.0, mono.size, dtype=np.float64)
-    x_new = np.linspace(0.0, 1.0, dst_len, dtype=np.float64)
-    return np.interp(x_new, x_old, mono).astype(np.float32)
+        return sig
+    src_i = int(round(src_rate))
+    g = math.gcd(src_i, YAMNET_SAMPLE_RATE)
+    up = YAMNET_SAMPLE_RATE // g
+    down = src_i // g
+    out = resample_poly(sig, up, down)
+    return np.asarray(out, dtype=np.float32)
+
+
+def _is_valid_yamnet_file(path: Path) -> bool:
+    return path.exists() and path.stat().st_size > YAMNET_MIN_BYTES
+
+
+def _load_class_names(path: Path) -> list[str]:
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            return [r["display_name"] for r in csv.DictReader(fh)]
+    except Exception:
+        return []
 
 
 def _download_yamnet_assets() -> bool:
-    """Best-effort auto-download of YAMNet ONNX (~16 MB) & AudioSet CSV if missing."""
+    """Best-effort auto-download of YAMNet ONNX (~15.4 MB) & AudioSet CSV if missing or invalid."""
     try:
         import httpx
 
         MODEL_DIR.mkdir(parents=True, exist_ok=True)
-        if not YAMNET_CSV_PATH.exists():
+        if not YAMNET_CSV_PATH.exists() or YAMNET_CSV_PATH.stat().st_size < 1000:
+            print("[WiZ Studio] Downloading YAMNet AudioSet class map...", flush=True)
             r_csv = httpx.get(YAMNET_CSV_URL, follow_redirects=True, timeout=15.0)
             r_csv.raise_for_status()
             YAMNET_CSV_PATH.write_bytes(r_csv.content)
-        if not YAMNET_MODEL_PATH.exists():
-            r_m = httpx.get(YAMNET_MODEL_URL, follow_redirects=True, timeout=60.0)
+        if not _is_valid_yamnet_file(YAMNET_MODEL_PATH):
+            print("[WiZ Studio] Downloading YAMNet ONNX model (~15.4 MB)...", flush=True)
+            r_m = httpx.get(YAMNET_MODEL_URL, follow_redirects=True, timeout=90.0)
             r_m.raise_for_status()
+            if len(r_m.content) <= YAMNET_MIN_BYTES:
+                print("[WiZ Studio] Downloaded YAMNet model is unexpectedly small; aborting.", flush=True)
+                return False
             tmp = YAMNET_MODEL_PATH.with_suffix(".onnx.tmp")
             tmp.write_bytes(r_m.content)
             tmp.replace(YAMNET_MODEL_PATH)
-        return YAMNET_MODEL_PATH.exists()
-    except Exception:
+        return _is_valid_yamnet_file(YAMNET_MODEL_PATH)
+    except Exception as exc:
+        print(f"[WiZ Studio] YAMNet auto-download failed (falling back to DSP): {exc}", flush=True)
         return False
 
 
 class YamnetClassifier:
-    """CPU-light ONNX YAMNet classifier (521 AudioSet classes, ~2-5ms per 0.96s hop)."""
+    """CPU-light ONNX YAMNet classifier (521 AudioSet classes, ~2-5ms per 0.975s window)."""
 
     def __init__(self, *, auto_download: bool = True) -> None:
         self._lock = threading.Lock()
         self._session = None
         self._input_name = "waveform"
+        self._output_name = "output_0"
+        self._class_names = _load_class_names(YAMNET_CSV_PATH)
         self._loading = False
         self._load_failed = False
         self._auto_download = auto_download
@@ -300,7 +329,7 @@ class YamnetClassifier:
 
     def _load_sync(self) -> bool:
         try:
-            if not YAMNET_MODEL_PATH.exists():
+            if not _is_valid_yamnet_file(YAMNET_MODEL_PATH):
                 if not self._auto_download or not _download_yamnet_assets():
                     with self._lock:
                         self._loading = False
@@ -310,12 +339,21 @@ class YamnetClassifier:
 
             sess = ort.InferenceSession(str(YAMNET_MODEL_PATH), providers=["CPUExecutionProvider"])
             inp_name = sess.get_inputs()[0].name
+            out_name = sess.get_outputs()[0].name
+            size_mb = YAMNET_MODEL_PATH.stat().st_size / (1024.0 * 1024.0)
             with self._lock:
                 self._session = sess
                 self._input_name = inp_name
+                self._output_name = out_name
+                self._class_names = _load_class_names(YAMNET_CSV_PATH)
                 self._loading = False
+            print(
+                f"[WiZ Studio] YAMNet ONNX loaded and active ({size_mb:.2f} MB, input={inp_name}, output={out_name})",
+                flush=True,
+            )
             return True
-        except Exception:
+        except Exception as exc:
+            print(f"[WiZ Studio] YAMNet ONNX failed to load: {exc}", flush=True)
             with self._lock:
                 self._loading = False
                 self._load_failed = True
@@ -329,49 +367,54 @@ class YamnetClassifier:
         if wav_16k.size < YAMNET_WINDOW_SAMPLES:
             return self.last_result
 
-        buf = wav_16k[-YAMNET_WINDOW_SAMPLES:].astype(np.float32, copy=False)
-        # Normalize waveform gently so quiet WASAPI streams classify accurately
+        # Extract exact 0.975s (15,600 samples) window and peak-normalize cleanly to ±0.75
+        buf = np.asarray(wav_16k[-YAMNET_WINDOW_SAMPLES:], dtype=np.float32)
+        buf = buf - float(np.mean(buf))  # remove any tiny DC offset
         peak = float(np.max(np.abs(buf)))
         if peak < 1e-4:
             return YamnetResult(source="yamnet")
-        if peak < 0.35:
-            buf = np.clip(buf * min(8.0, 0.5 / peak), -1.0, 1.0)
+        buf = np.clip((buf / max(peak, 1e-4)) * 0.75, -1.0, 1.0).astype(np.float32)
 
         try:
             with self._lock:
                 sess = self._session
                 inp_name = self._input_name
+                out_name = self._output_name
             if sess is None:
                 return YamnetResult(source="fallback")
-            out = sess.run(["output_0"], {inp_name: buf})[0]
-            scores = np.mean(out, axis=0)  # (521,)
+            out = sess.run([out_name], {inp_name: buf})[0]
+            # Average per-frame sigmoid probabilities (already in [0, 1])
+            scores = np.mean(out, axis=0) if out.ndim == 2 else np.asarray(out, dtype=np.float32).reshape(-1)
         except Exception:
             return YamnetResult(source="fallback")
 
-        music_p = float(scores[AUDIOSET_MUSIC_IDX])
-        speech_p = float(max(scores[i] for i in AUDIOSET_GROUPS["dialogue"]))
-        genre_probs = {g: float(max(scores[i] for i in idxs)) for g, idxs in AUDIOSET_GROUPS.items() if g != "dialogue"}
+        raw_music_p = float(scores[AUDIOSET_MUSIC_IDX])
+        speech_sum = float(sum(scores[i] for i in AUDIOSET_GROUPS["dialogue"]))
+        speech_p = min(1.0, speech_sum)
+        genre_sums = {g: float(sum(scores[i] for i in idxs)) for g, idxs in AUDIOSET_GROUPS.items() if g != "dialogue"}
+        genre_probs = {g: min(0.99, s) for g, s in genre_sums.items()}
+        combined_music_p = min(1.0, max(raw_music_p, sum(genre_sums.values())))
 
-        # Dialogue allowed ONLY in video_audio mode AND when music probability < 0.35
-        if allow_dialogue and speech_p >= 0.32 and music_p < 0.35:
+        # Dialogue allowed ONLY in video_audio mode when speech > 0.45 AND combined music < 0.35
+        if allow_dialogue and speech_p > 0.45 and combined_music_p < 0.35:
             res = YamnetResult(
                 genre="dialogue",
-                confidence=round(speech_p, 3),
+                confidence=round(min(0.99, speech_p), 3),
                 speech_prob=round(speech_p, 3),
-                music_prob=round(music_p, 3),
+                music_prob=round(combined_music_p, 3),
                 source="yamnet",
                 probs={**genre_probs, "dialogue": speech_p},
             )
             self.last_result = res
             return res
 
-        top_g = max(genre_probs, key=lambda k: genre_probs[k])
-        top_p = genre_probs[top_g]
+        top_g = max(genre_sums, key=lambda k: genre_sums[k])
+        top_sum = genre_sums[top_g]
         res = YamnetResult(
-            genre=top_g if top_p >= 0.14 else None,
-            confidence=round(top_p, 3),
+            genre=top_g if top_sum >= 0.14 else None,
+            confidence=round(min(0.99, top_sum), 3),
             speech_prob=round(speech_p, 3),
-            music_prob=round(music_p, 3),
+            music_prob=round(combined_music_p, 3),
             source="yamnet",
             probs={**genre_probs, "dialogue": speech_p},
         )

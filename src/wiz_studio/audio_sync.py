@@ -24,7 +24,6 @@ from .audio_classifier import (
     MediaSessionReader,
     YamnetClassifier,
     YamnetResult,
-    classify_from_metadata,
     resample_to_16k,
 )
 from .color_engine import lerp_rgb_oklab, oklch_to_srgb255
@@ -134,7 +133,8 @@ class AudioSnapshot:
     media_artist: str = ""
     media_album: str = ""
     media_status: str = ""
-    classifier_source: str = "fallback"  # gsmtc+yamnet | yamnet | gsmtc | fallback
+    classifier_source: str = "fallback"  # yamnet | fallback
+    yamnet_confidence: float = 0.0
 
 
 def list_audio_devices() -> list[str]:
@@ -470,9 +470,9 @@ class AudioSyncEngine:
             return "rock"
         return "pop"
 
-    def _update_genre_hysteresis(self, candidate: str, now: float, dt: float) -> str:
-        """Sticky confidence accumulator + dwell timer (1.5s dialogue / 3.5s music) & 750ms fade."""
-        tau = 0.9 if candidate == "dialogue" else 4.0
+    def _update_genre_hysteresis(self, candidate: str, now: float, dt: float, *, fast_ai: bool = False) -> str:
+        """Sticky confidence accumulator + dwell timer & 750ms cross-fade."""
+        tau = 0.7 if fast_ai else (0.9 if candidate == "dialogue" else 4.0)
         alpha = 1.0 - math.exp(-dt / tau)
         for k in _GENRE_PROFILES:
             target = 1.0 if k == candidate else 0.0
@@ -484,7 +484,7 @@ class AudioSyncEngine:
             self._candidate_since = now
 
         if top_genre != self._genre_tag:
-            required_dwell = 1.5 if top_genre == "dialogue" else 3.5
+            required_dwell = 1.0 if fast_ai else (1.5 if top_genre == "dialogue" else 3.5)
             if (now - self._candidate_since) >= required_dwell:
                 self._prev_genre_profile = self._current_genre_profile(now)
                 self._target_genre_profile = dict(_GENRE_PROFILES[top_genre])
@@ -860,6 +860,7 @@ class AudioSyncEngine:
                 media_album=media_snap.album,
                 media_status=media_snap.status,
                 classifier_source=self._classifier_source,
+                yamnet_confidence=0.0,
             )
 
         rms_avg = raw_rms
@@ -1132,16 +1133,10 @@ class AudioSyncEngine:
             self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
 
         if rms_avg >= 0.0005:
-            # Layer 1: Windows GSMTC Media Session metadata hint (re-evaluated with current allow_dialogue)
-            meta_hint = classify_from_metadata(
-                media_snap.title,
-                media_snap.artist,
-                media_snap.album,
-                allow_dialogue=eff_allow_dialogue,
-            )
-
-            # Layer 2: Pre-trained YAMNet ONNX neural classifier every 0.96s on 16 kHz loopback buffer
-            if (self.yamnet.is_ready or self._running) and (now - self._last_yamnet_t) >= 0.96:
+            # Pure real-time YAMNet ONNX neural classification on live WASAPI 16 kHz audio
+            if (self.yamnet.is_ready or self._running) and (
+                self._last_yamnet_t <= 0.0 or (now - self._last_yamnet_t) >= 0.96
+            ):
                 with self._lock:
                     enough_wav = self._wav16_filled >= YAMNET_WINDOW_SAMPLES
                     wav_copy = self._wav16_ring.copy() if enough_wav else None
@@ -1152,38 +1147,33 @@ class AudioSyncEngine:
             yam_res = self._yamnet_res
             yam_active = yam_res.source == "yamnet"
             yam_blocks_dialogue = yam_active and yam_res.music_prob >= 0.35
-
-            if meta_hint is not None and yam_active:
-                self._classifier_source = "gsmtc+yamnet"
-            elif yam_active:
-                self._classifier_source = "yamnet"
-            elif meta_hint is not None:
-                self._classifier_source = "gsmtc"
-            else:
-                self._classifier_source = "fallback"
+            self._classifier_source = "yamnet" if yam_active else "fallback"
 
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
             vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
             eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
             low_drums = (kick_e < 0.25) and (snare_e < 0.25)
             is_classical_like = low_drums and (self._stereo_width > 0.12 or self._harmonic_sustain >= 0.28)
+            fast_ai = False
 
-            # Fuse Layer 1 (GSMTC) + Layer 2 (YAMNet) with DSP fallback
-            if meta_hint == "classical" or (yam_active and yam_res.genre == "classical"):
-                self._speech_conf = self._speech_conf * 0.60
-                raw_genre = "classical"
-            elif eff_allow_dialogue and yam_active and yam_res.genre == "dialogue" and yam_res.music_prob < 0.35:
-                self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
-                if yam_res.music_prob < 0.25:
-                    self._bpm_confidence = 0.0
-                raw_genre = "dialogue"
-            elif eff_allow_dialogue and meta_hint == "dialogue" and not yam_blocks_dialogue:
-                self._speech_conf = max(self._speech_conf, 0.85)
-                self._bpm_confidence = 0.0
-                raw_genre = "dialogue"
-            elif yam_active and yam_res.genre in ("edm", "hiphop", "rock", "pop") and yam_res.confidence >= 0.14:
-                raw_genre = yam_res.genre
-            elif is_classical_like and self._sub_sustain < 0.28:
+            # Direct YAMNet AudioSet classification (zero metadata override, zero Classical bias)
+            if yam_active and yam_res.genre is not None:
+                if yam_res.genre == "dialogue" and eff_allow_dialogue and yam_res.music_prob < 0.35:
+                    self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
+                    if yam_res.music_prob < 0.25:
+                        self._bpm_confidence = 0.0
+                    raw_genre = "dialogue"
+                    fast_ai = yam_res.confidence >= 0.45
+                elif yam_res.genre == "classical":
+                    self._speech_conf = self._speech_conf * 0.60
+                    raw_genre = "classical"
+                    fast_ai = yam_res.confidence >= 0.45
+                elif yam_res.genre in ("edm", "hiphop", "rock", "pop"):
+                    raw_genre = yam_res.genre
+                    fast_ai = yam_res.confidence >= 0.45
+                else:
+                    raw_genre = "pop"
+            elif is_classical_like and self._sub_sustain < 0.28 and not yam_active:
                 self._speech_conf = self._speech_conf * 0.60
                 raw_genre = "classical"
             elif (
@@ -1220,7 +1210,7 @@ class AudioSyncEngine:
                     stereo_width=self._stereo_width,
                     allow_dialogue=(eff_allow_dialogue and not yam_blocks_dialogue),
                 )
-            self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt)
+            self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt, fast_ai=fast_ai)
 
         gprof = self._current_genre_profile(now)
 
@@ -1514,4 +1504,5 @@ class AudioSyncEngine:
             media_album=media_snap.album,
             media_status=media_snap.status,
             classifier_source=self._classifier_source,
+            yamnet_confidence=(round(self._yamnet_res.confidence, 3) if self._yamnet_res.source == "yamnet" else 0.0),
         )

@@ -189,6 +189,7 @@ export interface LiveState {
   media_album?: string;
   media_status?: string;
   classifier_source?: "gsmtc+yamnet" | "yamnet" | "gsmtc" | "fallback";
+  yamnet_confidence?: number;
   hide_media_title?: boolean;
   screen_ms: number;
   screen_backend: string;

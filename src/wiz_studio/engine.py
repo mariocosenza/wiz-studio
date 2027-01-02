@@ -385,6 +385,7 @@ class StudioEngine:
         self._media_album = ""
         self._media_status = ""
         self._classifier_source = "fallback"
+        self._yamnet_conf = 0.0
         self._screen_ms = 0.0
         self._screen_backend = "standby"
         self._astro_sim_running = False
@@ -722,6 +723,7 @@ class StudioEngine:
                 self._media_album = snap.media_album
                 self._media_status = snap.media_status
                 self._classifier_source = snap.classifier_source
+                self._yamnet_conf = snap.yamnet_confidence
             elif mode == "video_audio":
                 # Hybrid mode: Video drives Hue/Saturation (Regia Adattiva);
                 # Audio directly drives Dimming with a fast-attack 40ms / 180ms envelope.
@@ -788,6 +790,7 @@ class StudioEngine:
                 self._media_album = asnap.media_album
                 self._media_status = asnap.media_status
                 self._classifier_source = asnap.classifier_source
+                self._yamnet_conf = asnap.yamnet_confidence
                 if sf is not None:
                     self._screen_ms = round(self.screen_engine.last_capture_ms, 2)
                     self._screen_backend = self.screen_engine.backend_name
@@ -1092,6 +1095,7 @@ class StudioEngine:
                 "media_album": self._media_album,
                 "media_status": self._media_status,
                 "classifier_source": self._classifier_source,
+                "yamnet_confidence": round(self._yamnet_conf, 3),
                 "hide_media_title": self.cfg.hide_media_title,
                 "screen_ms": self._screen_ms,
                 "screen_backend": self._screen_backend,

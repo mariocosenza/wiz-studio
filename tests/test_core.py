@@ -2053,16 +2053,31 @@ def test_audio_classifier_gsmtc_yamnet_and_rolling_spectrum():
     assert out16.dtype == np.float32 and out16.size == 1600
     assert resample_to_16k(src, 16000).size == 4800
 
-    # 3. Layer 2 YAMNet ONNX local inference (if model file is present)
+    # 3. Layer 2 YAMNet ONNX local inference (if model file is present) + AudioSet class mapping
+    from wiz_studio.audio_classifier import AUDIOSET_GROUPS
+
+    # Piano (148) must live in Pop/Indie/Vocals, NOT Classical (eliminates Classical bias)
+    assert 148 in AUDIOSET_GROUPS["pop"]
+    assert 148 not in AUDIOSET_GROUPS["classical"]
+    assert 232 in AUDIOSET_GROUPS["classical"] and 179 in AUDIOSET_GROUPS["classical"]
+    assert 234 in AUDIOSET_GROUPS["edm"] and 153 in AUDIOSET_GROUPS["edm"] and 238 in AUDIOSET_GROUPS["edm"]
+    assert 214 in AUDIOSET_GROUPS["rock"] and 216 in AUDIOSET_GROUPS["rock"] and 159 in AUDIOSET_GROUPS["rock"]
+    assert 212 in AUDIOSET_GROUPS["hiphop"] and 31 in AUDIOSET_GROUPS["hiphop"]
+
     if YAMNET_MODEL_PATH.exists():
         yc = YamnetClassifier(auto_download=False)
         assert yc._load_sync() is True
+        assert yc._output_name == "output_0"
         t16 = np.linspace(0, YAMNET_WINDOW_SAMPLES / 16000.0, YAMNET_WINDOW_SAMPLES, dtype=np.float32)
-        wav = 0.25 * np.sin(2.0 * np.pi * 440.0 * t16).astype(np.float32)
-        res = yc.classify_waveform(wav, allow_dialogue=True)
-        assert res.source == "yamnet"
-        assert 0.0 <= res.music_prob <= 1.0 and 0.0 <= res.speech_prob <= 1.0
-        assert res.probs is not None and "classical" in res.probs and "dialogue" in res.probs
+        # Quiet 20% volume waveform (0.02) normalizes to ±0.75 before inference and produces consistent output
+        wav_quiet = 0.02 * np.sin(2.0 * np.pi * 440.0 * t16).astype(np.float32)
+        wav_loud = 0.75 * np.sin(2.0 * np.pi * 440.0 * t16).astype(np.float32)
+        res_q = yc.classify_waveform(wav_quiet, allow_dialogue=True)
+        res_l = yc.classify_waveform(wav_loud, allow_dialogue=True)
+        assert res_q.source == "yamnet"
+        assert res_q.confidence == res_l.confidence
+        assert 0.0 <= res_q.music_prob <= 1.0 and 0.0 <= res_q.speech_prob <= 1.0
+        assert res_q.probs is not None and "classical" in res_q.probs and "dialogue" in res_q.probs
 
     # 4. Rolling 3s peak RMS spectrum scaling works visibly even at quiet 0.006 RMS
     es = AudioSyncEngine()
@@ -2076,39 +2091,40 @@ def test_audio_classifier_gsmtc_yamnet_and_rolling_spectrum():
     assert int(np.sum(snap_q.left_bands > 0.35)) >= 16
     assert int(np.sum(snap_q.right_bands > 0.35)) >= 16
 
-    # 5. Two-layer fusion: GSMTC + YAMNet override & dialogue restriction
+    # 5. Pure YAMNet neural classification drives genre & confidence (zero metadata override!)
     ef = AudioSyncEngine()
     ef._sample_rate = 48000
+    # Even if GSMTC title says Chopin, YAMNet hearing EDM wins cleanly!
     ef.media_reader.get_snapshot = lambda: MediaSessionSnapshot(  # type: ignore[method-assign]
         title="Nocturne Op. 9 No. 2", artist="Chopin", status="Playing"
     )
-    ef._yamnet_res = YamnetResult(
-        genre="classical", confidence=0.82, speech_prob=0.01, music_prob=0.92, source="yamnet"
-    )
+    ef._yamnet_res = YamnetResult(genre="edm", confidence=0.88, speech_prob=0.01, music_prob=0.92, source="yamnet")
     ef.set_mode("video_audio")
     loud = (rng.standard_normal(2048) * 0.05).astype(np.float32)
     for idx in range(80):
         ef._push_stereo(loud, loud)
         sn = ef.analyze(now=100.0 + idx * 0.1)
-    assert sn.classifier_source == "gsmtc+yamnet"
-    assert sn.genre_tag == "classical"
+    assert sn.classifier_source == "yamnet"
+    assert sn.genre_tag == "edm"
+    assert sn.yamnet_confidence == 0.88
     assert sn.media_title == "Nocturne Op. 9 No. 2"
     assert sn.media_artist == "Chopin"
     assert sn.media_status == "Playing"
 
-    # Podcast metadata blocked when YAMNet hears music >= 0.35
+    # Podcast metadata never hijacks YAMNet music classification
     ef2 = AudioSyncEngine()
     ef2._sample_rate = 48000
     ef2.media_reader.get_snapshot = lambda: MediaSessionSnapshot(  # type: ignore[method-assign]
         title="Podcast Episode 5", artist="Host", status="Playing"
     )
-    ef2._yamnet_res = YamnetResult(genre="hiphop", confidence=0.68, speech_prob=0.25, music_prob=0.72, source="yamnet")
+    ef2._yamnet_res = YamnetResult(genre="hiphop", confidence=0.79, speech_prob=0.25, music_prob=0.72, source="yamnet")
     ef2.set_mode("video_audio")
     for idx in range(80):
         ef2._push_stereo(loud, loud)
         sn2 = ef2.analyze(now=200.0 + idx * 0.1)
     assert sn2.genre_tag == "hiphop"
-    assert sn2.classifier_source == "gsmtc+yamnet"
+    assert sn2.yamnet_confidence == 0.79
+    assert sn2.classifier_source == "yamnet"
 
     # Privacy toggle endpoint is exposed
     assert "set_hide_media_title" in _ALLOWED_METHODS
