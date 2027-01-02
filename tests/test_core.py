@@ -2182,3 +2182,109 @@ def test_audio_classifier_gsmtc_yamnet_and_rolling_spectrum():
     assert sn_a.genre_tag == "dialogue"
     assert sn_a.yamnet_confidence == 0.68
     assert sn_a.bpm_confidence == 0.0
+
+
+def test_silero_vad_3axis_and_panns_music_engines():
+    from wiz_studio.audio_classifier import (
+        AUDIOSET_527_GROUPS,
+        PANNS_MODEL_PATH,
+        PANNS_WINDOW_SAMPLES,
+        SILERO_CHUNK_SAMPLES,
+        SILERO_VAD_PATH,
+        PannsMusicClassifier,
+        PannsResult,
+        SileroVadDetector,
+        resample_to_32k,
+    )
+    from wiz_studio.audio_sync import AudioSyncEngine
+    from wiz_studio.engine import VideoAudioFusion
+
+    # 1. Verify 527-class AudioSet indices (Piano=153 in pop, NOT classical)
+    assert 153 in AUDIOSET_527_GROUPS["pop"]
+    assert 153 not in AUDIOSET_527_GROUPS["classical"]
+    assert 237 in AUDIOSET_527_GROUPS["classical"]
+    assert 239 in AUDIOSET_527_GROUPS["edm"] and 245 in AUDIOSET_527_GROUPS["edm"]
+    assert 217 in AUDIOSET_527_GROUPS["hiphop"] and 36 in AUDIOSET_527_GROUPS["hiphop"]
+    assert 219 in AUDIOSET_527_GROUPS["rock"] and 162 in AUDIOSET_527_GROUPS["rock"]
+
+    # 2. Anti-aliased 48 kHz -> 32 kHz resampling
+    src48 = np.sin(np.linspace(0, 40.0 * np.pi, 4800, dtype=np.float32))
+    out32 = resample_to_32k(src48, 48000)
+    assert out32.dtype == np.float32 and out32.size == 3200
+
+    # 3. Silero VAD real ONNX local inference (512-sample @ 16 kHz)
+    if SILERO_VAD_PATH.exists():
+        vad = SileroVadDetector(auto_download=False)
+        assert vad._load_sync() is True
+        p = vad.process_chunk(np.zeros(SILERO_CHUNK_SAMPLES, dtype=np.float32))
+        assert 0.0 <= p <= 1.0
+
+    # 4. PANNs MobileNetV2 real ONNX local inference (32 kHz, 527 classes)
+    if PANNS_MODEL_PATH.exists():
+        pm = PannsMusicClassifier(auto_download=False)
+        assert pm._load_sync() is True
+        rng = np.random.default_rng(3)
+        w32 = (0.15 * rng.standard_normal(PANNS_WINDOW_SAMPLES)).astype(np.float32)
+        pr = pm.classify_waveform(w32)
+        assert pr.source == "panns"
+        assert pr.probs is not None and {"hiphop", "edm", "rock", "classical", "pop"}.issubset(pr.probs.keys())
+        assert 0.0 <= pr.music_prob <= 1.0
+
+    # 5. video_audio mode uses Silero VAD + Continuous 3-Axis DSP (zero brittle genre labels)
+    ev = AudioSyncEngine()
+    ev._sample_rate = 48000
+    ev.set_mode("video_audio")
+    ev.silero_vad._session = object()  # mark ready
+    ev.silero_vad.process_chunk = lambda _c: 0.82  # type: ignore[method-assign]
+    t = np.linspace(0, 2048 / 48000, 2048, dtype=np.float32)
+    voice_soft = (0.04 * np.sin(2.0 * np.pi * 650.0 * t)).astype(np.float32)
+    ev._push_stereo(voice_soft, voice_soft)
+    s_prot = ev.analyze(now=10.0)
+    assert s_prot.classifier_source == "silero_vad"
+    assert s_prot.dialogue_protected is True
+    assert s_prot.genre_tag == "dialogue"
+    assert s_prot.silero_vad_prob >= 0.55
+
+    # Loud drums override Dialogue Protection into Continuous 3-Axis Cinema DSP
+    ev.silero_vad.process_chunk = lambda _c: 0.12  # type: ignore[method-assign]
+    drum_sig = (0.25 * np.sin(2.0 * np.pi * 70.0 * t)).astype(np.float32)
+    ev._push_stereo(drum_sig, drum_sig)
+    s_cin = ev.analyze(now=10.2)
+    assert s_cin.dialogue_protected is False
+    assert s_cin.genre_tag == "cinema_3axis"
+    assert s_cin.axis_subbass >= 0.0 and s_cin.axis_percussive >= 0.0 and s_cin.axis_harmonic >= 0.0
+
+    # VideoAudioFusion dampens strobing when dialogue_protected=True
+    vaf = VideoAudioFusion()
+    sf = BulbFrame((255, 190, 120), 65, (255, 190, 120), 65)
+    f_prot = vaf.fuse(
+        sf,
+        left_audio_energy=1.0,
+        right_audio_energy=1.0,
+        beat_active=True,
+        drop_impact=True,
+        balance=0.8,
+        beat_boost=0.8,
+        backlight_mode=False,
+        fixture_mode="stereo",
+        target_cap=90,
+        dialogue_protected=True,
+        auto_genre=True,
+        now=1.0,
+    )
+    assert f_prot.left_dimming <= 62
+
+    # 6. music mode uses PANNs Neural Classifier with 3.5s sticky hysteresis
+    em = AudioSyncEngine()
+    em._sample_rate = 48000
+    em.set_mode("music")
+    em._panns_res = PannsResult(genre="edm", confidence=0.86, music_prob=0.95, source="panns")
+    em._last_panns_t = 500.0
+    loud = (0.08 * np.sin(2.0 * np.pi * 120.0 * t)).astype(np.float32)
+    for i in range(75):  # > 2.77s tau overtake + 3.5s sticky dwell
+        em._push_stereo(loud, loud)
+        sm = em.analyze(now=500.0 + i * 0.1)
+    assert sm.classifier_source == "panns"
+    assert sm.dialogue_protected is False
+    assert sm.genre_tag == "edm"
+    assert sm.panns_confidence == 0.86

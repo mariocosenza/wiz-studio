@@ -20,11 +20,17 @@ import numpy as np
 from scipy.fft import rfft, rfftfreq
 
 from .audio_classifier import (
-    YAMNET_WINDOW_SAMPLES,
+    PANNS_MIN_FILL_SAMPLES,
+    PANNS_WINDOW_SAMPLES,
+    SILERO_CHUNK_SAMPLES,
     MediaSessionReader,
+    PannsMusicClassifier,
+    PannsResult,
+    SileroVadDetector,
     YamnetClassifier,
     YamnetResult,
     resample_to_16k,
+    resample_to_32k,
 )
 from .color_engine import lerp_rgb_oklab, oklch_to_srgb255
 from .scenes import BulbFrame, apply_fixture_mode
@@ -127,14 +133,20 @@ class AudioSnapshot:
     harmonic_sustain: float = 0.0
     speech_confidence: float = 0.0
     stereo_width: float = 0.0
-    genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | classical | dialogue
+    genre_tag: str = "pop"  # edm | hiphop | rock | pop | lofi | classical | dialogue | cinema_3axis
     is_silent: bool = False
     media_title: str = ""
     media_artist: str = ""
     media_album: str = ""
     media_status: str = ""
-    classifier_source: str = "fallback"  # yamnet | fallback
+    classifier_source: str = "fallback"  # silero_vad | panns | yamnet | fallback
     yamnet_confidence: float = 0.0
+    silero_vad_prob: float = 0.0
+    dialogue_protected: bool = False
+    axis_percussive: float = 0.0
+    axis_harmonic: float = 0.0
+    axis_subbass: float = 0.0
+    panns_confidence: float = 0.0
 
 
 def list_audio_devices() -> list[str]:
@@ -180,6 +192,13 @@ _GENRE_PROFILES: dict[str, dict[str, float]] = {
         "blend_rate": 0.10,
         "vocal_mode": 0.0,
     },
+    "cinema_3axis": {
+        "react_gain": 1.00,
+        "decay_speed": 0.85,
+        "hue_jump_scale": 0.80,
+        "blend_rate": 0.35,
+        "vocal_mode": 0.0,
+    },
     "dialogue": {
         "react_gain": 0.35,
         "decay_speed": 0.40,
@@ -213,13 +232,27 @@ class AudioSyncEngine:
         self._band_edges = np.geomspace(25.0, 16000.0, 17)  # 16 Mel/log bands/side (25 Hz - 16 kHz)
         self._spec_peak_window: deque[tuple[float, float]] = deque()
 
-        # Two-layer offline audio recognition: Windows GSMTC + YAMNet ONNX
+        # Mode-specialized neural audio engines:
+        # - video_audio: Silero VAD ONNX (~2.1 MB, 512-sample @ 16 kHz) + Continuous 3-Axis DSP
+        # - music: PANNs MobileNetV2 ONNX (~19.8 MB, 527 AudioSet @ 32 kHz)
         self.media_reader = MediaSessionReader()
-        self.yamnet = YamnetClassifier()
+        self.silero_vad = SileroVadDetector()
+        self.panns = PannsMusicClassifier()
+        self.yamnet = YamnetClassifier()  # kept for backwards compatibility
         self._wav16_ring = np.zeros(16000 * 2, dtype=np.float32)
         self._wav16_filled = 0
+        self._vad_pending = np.zeros(0, dtype=np.float32)
+        self._silero_vad_prob = 0.0
+        self._dialogue_protected = False
+        self._wav32_ring = np.zeros(PANNS_WINDOW_SAMPLES, dtype=np.float32)
+        self._wav32_filled = 0
+        self._last_panns_t = 0.0
+        self._panns_res = PannsResult()
         self._last_yamnet_t = 0.0
         self._yamnet_res = YamnetResult()
+        self._axis_percussive = 0.0
+        self._axis_harmonic = 0.0
+        self._axis_subbass = 0.0
         self._classifier_source = "fallback"
 
         # Rolling 3-second AGC peak/RMS tracker
@@ -578,13 +611,15 @@ class AudioSyncEngine:
         self.error_message = ""
         self._running = True
         self.media_reader.start()
-        self.yamnet.ensure_loaded_async()
+        self.silero_vad.ensure_loaded_async()
+        self.panns.ensure_loaded_async()
         self._thread = threading.Thread(target=self._capture_loop, args=(preferred_device,), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._running = False
         self.media_reader.stop()
+        self.silero_vad.reset_state()
         if self._thread is not None:
             self._thread.join(timeout=1.2)
             self._thread = None
@@ -597,6 +632,7 @@ class AudioSyncEngine:
             return
         mono_chunk = 0.5 * (left[:n].astype(np.float32, copy=False) + right[:n].astype(np.float32, copy=False))
         wav16 = resample_to_16k(mono_chunk, self._sample_rate)
+        wav32 = resample_to_32k(mono_chunk, self._sample_rate)
         with self._lock:
             self._ring_l = np.roll(self._ring_l, -n)
             self._ring_r = np.roll(self._ring_r, -n)
@@ -607,6 +643,15 @@ class AudioSyncEngine:
                 self._wav16_ring = np.roll(self._wav16_ring, -m)
                 self._wav16_ring[-m:] = wav16[-m:]
                 self._wav16_filled = min(self._wav16_ring.size, self._wav16_filled + m)
+                # Queue 16 kHz chunks for exact 512-sample Silero VAD frames (cap backlog at 4 chunks)
+                self._vad_pending = np.concatenate((self._vad_pending, wav16))
+                if self._vad_pending.size > SILERO_CHUNK_SAMPLES * 4:
+                    self._vad_pending = self._vad_pending[-(SILERO_CHUNK_SAMPLES * 4) :]
+            if wav32.size > 0:
+                m32 = min(wav32.size, self._wav32_ring.size)
+                self._wav32_ring = np.roll(self._wav32_ring, -m32)
+                self._wav32_ring[-m32:] = wav32[-m32:]
+                self._wav32_filled = min(self._wav32_ring.size, self._wav32_filled + m32)
 
     def _capture_loop(self, preferred_device: str) -> None:
         if pyaudio is not None and self._run_pyaudiowpatch(preferred_device):
@@ -861,6 +906,12 @@ class AudioSyncEngine:
                 media_status=media_snap.status,
                 classifier_source=self._classifier_source,
                 yamnet_confidence=0.0,
+                silero_vad_prob=0.0,
+                dialogue_protected=False,
+                axis_percussive=0.0,
+                axis_harmonic=0.0,
+                axis_subbass=0.0,
+                panns_confidence=0.0,
             )
 
         rms_avg = raw_rms
@@ -1133,86 +1184,158 @@ class AudioSyncEngine:
             self._bpm, self._bpm_confidence = self._estimate_bpm_autocorr(now)
 
         if rms_avg >= 0.0005:
-            # Pure real-time YAMNet ONNX neural classification on live WASAPI 16 kHz audio
-            if (self.yamnet.is_ready or self._running) and (
-                self._last_yamnet_t <= 0.0 or (now - self._last_yamnet_t) >= 0.96
-            ):
-                with self._lock:
-                    enough_wav = self._wav16_filled >= YAMNET_WINDOW_SAMPLES
-                    wav_copy = self._wav16_ring.copy() if enough_wav else None
-                if wav_copy is not None:
-                    self._last_yamnet_t = now
-                    self._yamnet_res = self.yamnet.classify_waveform(wav_copy, allow_dialogue=eff_allow_dialogue)
-
-            yam_res = self._yamnet_res
-            yam_active = yam_res.source == "yamnet"
-            yam_blocks_dialogue = yam_active and (
-                (yam_res.vocal_music_prob * 1.4 >= yam_res.speech_prob) or (yam_res.drum_prob >= 0.25)
-            )
-            self._classifier_source = "yamnet" if yam_active else "fallback"
+            # Continuous 3-Axis Physical DSP Blending (computed every frame for cinema & adaptive blend)
+            axis_perc = max(0.0, min(1.0, 0.58 * kick_e + 0.42 * snare_e))
+            axis_harm = max(0.0, min(1.0, 0.55 * self._harmonic_sustain + 0.45 * self._harmonic_ema))
+            axis_sub = max(0.0, min(1.0, self._sub_sustain * 1.15))
+            self._axis_percussive = self._axis_percussive * 0.45 + axis_perc * 0.55
+            self._axis_harmonic = self._axis_harmonic * 0.72 + axis_harm * 0.28
+            self._axis_subbass = self._axis_subbass * 0.65 + axis_sub * 0.35
 
             # Measure vocal energy without letting mean() across 85 FFT bins dilute speech formants
             vocal_peak_e = min(1.0, float(np.max(mag_mid)) * 0.95) if mag_mid.size else 0.0
             eff_vocal_e = max(melody_e, vocal_peak_e * 0.65, min(1.0, 0.5 * (left_e + right_e)))
             low_drums = (kick_e < 0.25) and (snare_e < 0.25)
             is_classical_like = low_drums and (self._stereo_width > 0.12 or self._harmonic_sustain >= 0.28)
+            drum_transient = max(kick_e, snare_e)
             fast_ai = False
+            self._dialogue_protected = False
 
-            # Direct YAMNet AudioSet classification (underscore-aware neural Dialogue + zero Classical bias)
-            if yam_active and yam_res.genre is not None:
-                if yam_res.genre == "dialogue" and eff_allow_dialogue:
-                    self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
-                    if yam_res.drum_prob < 0.15:
-                        self._bpm_confidence = 0.0
-                    raw_genre = "dialogue"
-                    fast_ai = yam_res.confidence >= 0.40
-                elif yam_res.genre == "classical":
-                    self._speech_conf = self._speech_conf * 0.60
-                    raw_genre = "classical"
-                    fast_ai = yam_res.confidence >= 0.45
-                elif yam_res.genre in ("edm", "hiphop", "rock", "pop"):
-                    raw_genre = yam_res.genre
-                    fast_ai = yam_res.confidence >= 0.45
+            if eff_allow_dialogue:
+                # ── Engine A: video_audio -> Silero VAD (512-sample @ 16 kHz) + Continuous 3-Axis DSP ──
+                vad_chunks: list[np.ndarray] = []
+                if self.silero_vad.is_ready or self._running:
+                    with self._lock:
+                        while self._vad_pending.size >= SILERO_CHUNK_SAMPLES:
+                            vad_chunks.append(self._vad_pending[:SILERO_CHUNK_SAMPLES].copy())
+                            self._vad_pending = self._vad_pending[SILERO_CHUNK_SAMPLES:]
+                for ch in vad_chunks:
+                    self._silero_vad_prob = self.silero_vad.process_chunk(ch)
+
+                if self.silero_vad.is_ready:
+                    self._classifier_source = "silero_vad"
+                    # Protect dialogue when Silero >= 0.55 AND drum transients < 0.25 (rap stays punchy!)
+                    if self._silero_vad_prob >= 0.55 and drum_transient < 0.25:
+                        self._dialogue_protected = True
+                        self._speech_conf = max(self._speech_conf, self._silero_vad_prob)
+                        if drum_transient < 0.15:
+                            self._bpm_confidence = 0.0
+                        self._genre_tag = "dialogue"
+                        self._candidate_genre = "dialogue"
+                        self._target_genre_profile = dict(_GENRE_PROFILES["dialogue"])
+                        self._genre_fade_start_t = now - self._genre_fade_s
+                    else:
+                        self._speech_conf = self._speech_conf * 0.72 + self._silero_vad_prob * 0.28
+                        # Zero brittle discrete genre-label jumping in video_audio!
+                        self._genre_tag = "cinema_3axis"
+                        self._candidate_genre = "cinema_3axis"
+                        self._target_genre_profile = {
+                            "react_gain": 0.55 + 0.65 * self._axis_percussive + 0.15 * self._axis_subbass,
+                            "decay_speed": 0.45 + 0.75 * self._axis_percussive,
+                            "hue_jump_scale": 0.30 + 0.90 * self._axis_percussive,
+                            "blend_rate": 0.10 + 0.55 * self._axis_percussive * (1.0 - 0.35 * self._axis_harmonic),
+                            "vocal_mode": 0.0,
+                        }
+                        self._genre_fade_start_t = now - self._genre_fade_s
+                elif self._yamnet_res.source == "yamnet" and self._yamnet_res.genre is not None:
+                    # Backwards-compatible neural fallback if tests/callers inject YAMNet result
+                    yam_res = self._yamnet_res
+                    self._classifier_source = "yamnet"
+                    if yam_res.genre == "dialogue":
+                        self._dialogue_protected = True
+                        self._speech_conf = max(self._speech_conf, yam_res.speech_prob)
+                        if yam_res.drum_prob < 0.15:
+                            self._bpm_confidence = 0.0
+                        raw_genre = "dialogue"
+                        fast_ai = yam_res.confidence >= 0.40
+                    else:
+                        raw_genre = yam_res.genre
+                        fast_ai = yam_res.confidence >= 0.45
+                    self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt, fast_ai=fast_ai)
                 else:
-                    raw_genre = "pop"
-            elif is_classical_like and self._sub_sustain < 0.28 and not yam_active:
-                self._speech_conf = self._speech_conf * 0.60
-                raw_genre = "classical"
-            elif (
-                eff_allow_dialogue
-                and not yam_blocks_dialogue
-                and eff_vocal_e > 0.12
-                and kick_e < 0.15
-                and snare_e < 0.15
-                and self._stereo_width <= 0.12
-                and self._harmonic_sustain < 0.28
-            ):
-                self._speech_conf = max(self._speech_conf, 0.85)
-                self._bpm_confidence = 0.0
-                raw_genre = "dialogue"
+                    # Pure DSP fallback when Silero VAD is still loading or offline
+                    self._classifier_source = "fallback"
+                    if is_classical_like and self._sub_sustain < 0.28:
+                        self._speech_conf = self._speech_conf * 0.60
+                        raw_genre = "classical"
+                    elif (
+                        eff_vocal_e > 0.12
+                        and kick_e < 0.15
+                        and snare_e < 0.15
+                        and self._stereo_width <= 0.12
+                        and self._harmonic_sustain < 0.28
+                    ):
+                        self._dialogue_protected = True
+                        self._speech_conf = max(self._speech_conf, 0.85)
+                        self._bpm_confidence = 0.0
+                        raw_genre = "dialogue"
+                    else:
+                        raw_genre = self._classify_genre(
+                            bpm=self._bpm,
+                            centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
+                            bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
+                            perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
+                            harmonic_ratio=self._harmonic_ema,
+                            sub_sustain=self._sub_sustain,
+                            hihat_density=hihat_density,
+                            melody_energy=melody_e,
+                            speech_conf=self._speech_conf,
+                            kick_energy=kick_e,
+                            snare_energy=snare_e,
+                            bpm_confidence=self._bpm_confidence,
+                            sub_bass_ratio=sub_bass_ratio,
+                            pause_ratio=pause_ratio,
+                            hihat_energy=hihat_e,
+                            harmonic_sustain=self._harmonic_sustain,
+                            air_ratio=air_ratio,
+                            stereo_width=self._stereo_width,
+                            allow_dialogue=True,
+                        )
+                    self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt, fast_ai=False)
             else:
-                raw_genre = self._classify_genre(
-                    bpm=self._bpm,
-                    centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
-                    bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
-                    perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
-                    harmonic_ratio=self._harmonic_ema,
-                    sub_sustain=self._sub_sustain,
-                    hihat_density=hihat_density,
-                    melody_energy=melody_e,
-                    speech_conf=self._speech_conf,
-                    kick_energy=kick_e,
-                    snare_energy=snare_e,
-                    bpm_confidence=self._bpm_confidence,
-                    sub_bass_ratio=sub_bass_ratio,
-                    pause_ratio=pause_ratio,
-                    hihat_energy=hihat_e,
-                    harmonic_sustain=self._harmonic_sustain,
-                    air_ratio=air_ratio,
-                    stereo_width=self._stereo_width,
-                    allow_dialogue=(eff_allow_dialogue and not yam_blocks_dialogue),
-                )
-            self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt, fast_ai=fast_ai)
+                # ── Engine B: music -> PANNs MobileNetV2 ONNX (527 AudioSet @ 32 kHz, 1.0s hop) ──
+                if (self.panns.is_ready or self._running) and (
+                    self._last_panns_t <= 0.0 or (now - self._last_panns_t) >= 1.0
+                ):
+                    with self._lock:
+                        enough_32 = self._wav32_filled >= PANNS_MIN_FILL_SAMPLES
+                        wav32_copy = self._wav32_ring[-self._wav32_filled :].copy() if enough_32 else None
+                    if wav32_copy is not None:
+                        self._last_panns_t = now
+                        self._panns_res = self.panns.classify_waveform(wav32_copy)
+
+                p_res = self._panns_res
+                p_active = p_res.source == "panns"
+                self._classifier_source = "panns" if p_active else "fallback"
+
+                if p_active and p_res.genre in ("edm", "hiphop", "rock", "classical", "pop"):
+                    raw_genre = p_res.genre
+                elif is_classical_like and self._sub_sustain < 0.28 and not p_active:
+                    raw_genre = "classical"
+                else:
+                    raw_genre = self._classify_genre(
+                        bpm=self._bpm,
+                        centroid_hz=sum(self._centroid_hist) / max(1, len(self._centroid_hist)),
+                        bt_ratio=sum(self._bt_ratio_hist) / max(1, len(self._bt_ratio_hist)),
+                        perc_ratio=sum(self._perc_hist) / max(1, len(self._perc_hist)),
+                        harmonic_ratio=self._harmonic_ema,
+                        sub_sustain=self._sub_sustain,
+                        hihat_density=hihat_density,
+                        melody_energy=melody_e,
+                        speech_conf=0.0,
+                        kick_energy=kick_e,
+                        snare_energy=snare_e,
+                        bpm_confidence=self._bpm_confidence,
+                        sub_bass_ratio=sub_bass_ratio,
+                        pause_ratio=pause_ratio,
+                        hihat_energy=hihat_e,
+                        harmonic_sustain=self._harmonic_sustain,
+                        air_ratio=air_ratio,
+                        stereo_width=self._stereo_width,
+                        allow_dialogue=False,
+                    )
+                # 3.5s sticky hysteresis + 750ms smooth profile cross-fade
+                self._genre_tag = self._update_genre_hysteresis(raw_genre, now, dt, fast_ai=False)
 
         gprof = self._current_genre_profile(now)
 
@@ -1506,5 +1629,15 @@ class AudioSyncEngine:
             media_album=media_snap.album,
             media_status=media_snap.status,
             classifier_source=self._classifier_source,
-            yamnet_confidence=(round(self._yamnet_res.confidence, 3) if self._yamnet_res.source == "yamnet" else 0.0),
+            yamnet_confidence=(
+                round(self._panns_res.confidence, 3)
+                if self._panns_res.source == "panns" and not eff_allow_dialogue
+                else (round(self._yamnet_res.confidence, 3) if self._yamnet_res.source == "yamnet" else 0.0)
+            ),
+            silero_vad_prob=round(self._silero_vad_prob, 3),
+            dialogue_protected=bool(self._dialogue_protected),
+            axis_percussive=round(self._axis_percussive, 3),
+            axis_harmonic=round(self._axis_harmonic, 3),
+            axis_subbass=round(self._axis_subbass, 3),
+            panns_confidence=(round(self._panns_res.confidence, 3) if self._panns_res.source == "panns" else 0.0),
         )

@@ -198,6 +198,10 @@ class VideoAudioFusion:
         soft_knee_boost_pct: float = DEFAULT_HEADROOM_PCT,
         genre_tag: str = "pop",
         speech_confidence: float = 0.0,
+        dialogue_protected: bool = False,
+        axis_percussive: float = 0.0,
+        axis_harmonic: float = 0.0,
+        axis_subbass: float = 0.0,
         auto_genre: bool = True,
         is_silent: bool = False,
         now: float | None = None,
@@ -260,8 +264,8 @@ class VideoAudioFusion:
             if self._flash_env < 0.01:
                 self._flash_env = 0.0
 
-        # Quiet vocals / Breakdown OR spoken Dialogue -> gentle flicker-free breath
-        if auto_genre and genre_tag == "dialogue" and speech_confidence >= 0.48:
+        # Cinema Dialogue Protection (Silero VAD) OR fallback spoken dialogue -> calm flicker-free vocal breath
+        if auto_genre and (dialogue_protected or (genre_tag == "dialogue" and speech_confidence >= 0.48)):
             # Warm syllable-synced vocal breath (±12% around calm midtone — zero nightclub strobing!)
             mid_base = max(24.0, min(62.0, nom_cap * 0.58))
             syl_delta = ((0.5 * (self._env_l + self._env_r)) - 0.35) * (0.24 * mid_base)
@@ -290,8 +294,8 @@ class VideoAudioFusion:
         l_dim = int(round(soft_knee_dimming(l_dim_raw, nom_cap, max_boost=knee_pct)))
         r_dim = int(round(soft_knee_dimming(r_dim_raw, nom_cap, max_boost=knee_pct)))
 
-        if self._flash_env > 0.02 and boost_scale > 0.0:
-            vib = 0.22 * boost_scale * self._flash_env
+        if self._flash_env > 0.02 and boost_scale > 0.0 and not dialogue_protected:
+            vib = (0.22 * boost_scale * self._flash_env) + (0.14 * max(0.0, min(1.0, axis_subbass)))
             lift = 0.05 * boost_scale * self._flash_env
             if fixture_mode == "unified":
                 boosted = boost_oklab_vibrancy(base_l_rgb, chroma_boost=vib, lightness_lift=lift)
@@ -299,6 +303,15 @@ class VideoAudioFusion:
             else:
                 l_rgb = boost_oklab_vibrancy(base_l_rgb, chroma_boost=vib, lightness_lift=lift)
                 r_rgb = boost_oklab_vibrancy(base_r_rgb, chroma_boost=vib, lightness_lift=lift)
+        elif not dialogue_protected and axis_subbass >= 0.25:
+            # Deep warm saturation swell during cinema sub-bass rumble (28-90 Hz)
+            sub_vib = 0.16 * min(1.0, axis_subbass)
+            if fixture_mode == "unified":
+                boosted = boost_oklab_vibrancy(base_l_rgb, chroma_boost=sub_vib, lightness_lift=0.0)
+                l_rgb, r_rgb = boosted, boosted
+            else:
+                l_rgb = boost_oklab_vibrancy(base_l_rgb, chroma_boost=sub_vib, lightness_lift=0.0)
+                r_rgb = boost_oklab_vibrancy(base_r_rgb, chroma_boost=sub_vib, lightness_lift=0.0)
         else:
             l_rgb, r_rgb = base_l_rgb, base_r_rgb
 
@@ -386,6 +399,12 @@ class StudioEngine:
         self._media_status = ""
         self._classifier_source = "fallback"
         self._yamnet_conf = 0.0
+        self._silero_vad_prob = 0.0
+        self._dialogue_protected = False
+        self._axis_percussive = 0.0
+        self._axis_harmonic = 0.0
+        self._axis_subbass = 0.0
+        self._panns_conf = 0.0
         self._screen_ms = 0.0
         self._screen_backend = "standby"
         self._astro_sim_running = False
@@ -724,6 +743,12 @@ class StudioEngine:
                 self._media_status = snap.media_status
                 self._classifier_source = snap.classifier_source
                 self._yamnet_conf = snap.yamnet_confidence
+                self._silero_vad_prob = snap.silero_vad_prob
+                self._dialogue_protected = snap.dialogue_protected
+                self._axis_percussive = snap.axis_percussive
+                self._axis_harmonic = snap.axis_harmonic
+                self._axis_subbass = snap.axis_subbass
+                self._panns_conf = snap.panns_confidence
             elif mode == "video_audio":
                 # Hybrid mode: Video drives Hue/Saturation (Regia Adattiva);
                 # Audio directly drives Dimming with a fast-attack 40ms / 180ms envelope.
@@ -791,6 +816,12 @@ class StudioEngine:
                 self._media_status = asnap.media_status
                 self._classifier_source = asnap.classifier_source
                 self._yamnet_conf = asnap.yamnet_confidence
+                self._silero_vad_prob = asnap.silero_vad_prob
+                self._dialogue_protected = asnap.dialogue_protected
+                self._axis_percussive = asnap.axis_percussive
+                self._axis_harmonic = asnap.axis_harmonic
+                self._axis_subbass = asnap.axis_subbass
+                self._panns_conf = asnap.panns_confidence
                 if sf is not None:
                     self._screen_ms = round(self.screen_engine.last_capture_ms, 2)
                     self._screen_backend = self.screen_engine.backend_name
@@ -812,6 +843,10 @@ class StudioEngine:
                         soft_knee_boost_pct=18.0,
                         genre_tag=asnap.genre_tag,
                         speech_confidence=asnap.speech_confidence,
+                        dialogue_protected=asnap.dialogue_protected,
+                        axis_percussive=asnap.axis_percussive,
+                        axis_harmonic=asnap.axis_harmonic,
+                        axis_subbass=asnap.axis_subbass,
                         auto_genre=cfg.audio_auto_genre,
                         is_silent=asnap.is_silent,
                         now=t,
@@ -1096,6 +1131,12 @@ class StudioEngine:
                 "media_status": self._media_status,
                 "classifier_source": self._classifier_source,
                 "yamnet_confidence": round(self._yamnet_conf, 3),
+                "silero_vad_prob": round(self._silero_vad_prob, 3),
+                "dialogue_protected": bool(self._dialogue_protected),
+                "axis_percussive": round(self._axis_percussive, 3),
+                "axis_harmonic": round(self._axis_harmonic, 3),
+                "axis_subbass": round(self._axis_subbass, 3),
+                "panns_confidence": round(self._panns_conf, 3),
                 "hide_media_title": self.cfg.hide_media_title,
                 "screen_ms": self._screen_ms,
                 "screen_backend": self._screen_backend,

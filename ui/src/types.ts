@@ -173,7 +173,7 @@ export interface LiveState {
   song_state?: "silence" | "breakdown" | "buildup" | "drop" | "rhythm_shift" | "groove";
   drop_impact?: boolean;
   audio_silent?: boolean;
-  genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "classical" | "dialogue";
+  genre_tag?: "edm" | "hiphop" | "rock" | "pop" | "lofi" | "classical" | "dialogue" | "cinema_3axis";
   kick_energy?: number;
   snare_energy?: number;
   melody_energy?: number;
@@ -188,8 +188,14 @@ export interface LiveState {
   media_artist?: string;
   media_album?: string;
   media_status?: string;
-  classifier_source?: "gsmtc+yamnet" | "yamnet" | "gsmtc" | "fallback";
+  classifier_source?: "silero_vad" | "panns" | "yamnet" | "gsmtc+yamnet" | "gsmtc" | "fallback";
   yamnet_confidence?: number;
+  silero_vad_prob?: number;
+  dialogue_protected?: boolean;
+  axis_percussive?: number;
+  axis_harmonic?: number;
+  axis_subbass?: number;
+  panns_confidence?: number;
   hide_media_title?: boolean;
   screen_ms: number;
   screen_backend: string;
